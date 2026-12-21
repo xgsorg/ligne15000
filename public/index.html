@@ -3,7 +3,7 @@
 <meta name="description" content="Préparation d'impôts fédéral et Québec. Remplissez vos feuillets, téléversez vos documents, envoyez en quelques clics.">
 <link rel="stylesheet" href="/style.css"></head><body>
 <div class="topbar"><div class="topbar-in"><div class="logo">LIGNE <span>15000</span></div>
-<div class="lang"><button id="frBtn" class="on">Français</button> <button id="enBtn">English</button></div></div></div>
+<div class="lang"><a class="doc-link" href="#document-send" data-i="docSendLink">📎 Envoyer un document</a> <button id="frBtn" class="on">Français</button> <button id="enBtn">English</button></div></div></div>
 <header class="hero"><h1 data-i="heroTitle">Vos impôts, préparés simplement.</h1>
 <p data-i="heroSub">Fédéral et Québec. Remplissez vos feuillets, ajoutez vos documents en photo ou PDF, et envoyez le tout en quelques clics.</p>
 <div class="badges"><span data-i="b1">✓ Fédéral + Québec</span><span data-i="b2">✓ Envoi en quelques clics</span><span data-i="b3">✓ Vos documents en sécurité</span><span data-i="b4">✓ Particuliers · Entreprises · Corporations</span></div></header>
@@ -70,6 +70,20 @@
 <button type="button" class="btn" id="next" data-i="next">Continuer →</button>
 <button type="submit" class="btn" id="send" hidden data-i="send">Envoyer ma demande ✓</button></div>
 </form><div id="done"></div></section>
+<section class="card doc-send" id="document-send">
+<div class="doc-send-head"><div class="doc-send-icon">📤</div><div><p class="eyebrow" data-i="docSendEyebrow">Envoi direct · sans stress</p><h2 data-i="docSendTitle">Envoyer un document</h2><p data-i="docSendSub">Vous avez oublié un document, ou vous voulez en envoyer un autre ? Envoyez-le ici, tout simplement — aucun service à choisir, aucun paiement requis pour cet envoi.</p></div><div class="tax-note" data-i="docSendFree">Aucun paiement requis</div></div>
+<form id="docSendForm" novalidate>
+<div class="grid">
+<label><span data-i="docSendName">Votre nom (optionnel)</span><input name="name" id="docSendName" autocomplete="name"></label>
+<label><span data-i="docSendEmail">Votre courriel (optionnel)</span><input name="email" id="docSendEmail" type="email" autocomplete="email"></label>
+</div>
+<label style="margin-top:14px"><span data-i="docSendNote">Petit mot pour votre préparateur (optionnel)</span><textarea name="note" id="docSendNote" rows="2" maxlength="1000"></textarea></label>
+<label class="upload doc-upload" style="margin-top:16px"><div style="font-size:40px">📎</div><b data-i="docSendUpload">Toucher pour ajouter vos documents</b><br><span data-i="docSendUploadSub">Photo, image, PDF, Excel, CSV ou Word — plusieurs fichiers possibles, 10 Mo max chacun</span>
+<input id="docSendFiles" type="file" accept="image/*,application/pdf,.xlsx,.xls,.csv,.doc,.docx,.txt" multiple></label>
+<div class="filelist" id="docSendFilelist"></div>
+<p class="doc-send-dest"><span data-i="docSendDest">Vos documents sont envoyés directement à</span> <a href="mailto:ligne15000@outlook.com"><b>ligne15000@outlook.com</b></a>. <span data-i="docSendPrivacy">En envoyant, vous acceptez que ces documents soient utilisés pour votre dossier d'impôts. Ne transmettez jamais votre NAS complet.</span></p>
+<div class="nav"><span></span><button type="submit" class="btn" id="docSendBtn" data-i="docSendBtn">Envoyer mes documents ✓</button></div>
+</form><div id="docSendDone"></div></section>
 </main>
 <footer>LIGNE 15000 · <a href="/terms.html" data-i="terms">Conditions</a> · <a href="/privacy.html" data-i="privacy">Confidentialité</a> · <a href="/admin.html">Admin</a></footer>
 <script src="/app.js"></script></body></html>

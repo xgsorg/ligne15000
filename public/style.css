@@ -40,3 +40,13 @@ details{margin-top:8px}summary{cursor:pointer;color:#1256a0;font-weight:600}pre{
 .extra-toggle input{width:22px;height:22px;margin:0;accent-color:#0e9f6e}
 .extra-card.selected .extra-toggle{background:#0e9f6e;color:#fff}
 .extra-fields{display:grid;gap:12px;margin-top:6px}.extra-fields input{background:#fff}
+
+.doc-link{display:inline-block;background:#eafaf2;border:1px solid #9fe3c4;color:#067a52;border-radius:999px;padding:7px 14px;font-weight:700;font-size:14px;text-decoration:none;margin-right:6px}.doc-link:hover{background:#0e9f6e;color:#fff}
+@media(max-width:640px){.doc-link{display:none}}
+.doc-send{border:2px solid #9fe3c4;background:linear-gradient(180deg,#f4fbf7,#fff 45%);scroll-margin-top:90px}
+.doc-send-head{display:flex;gap:16px;align-items:flex-start;margin-bottom:18px}.doc-send-head h2{font-size:30px;margin:2px 0 8px}.doc-send-head p{color:#64748b;margin:0;line-height:1.5}
+.doc-send-icon{font-size:34px;background:#eafaf2;border:1px solid #9fe3c4;border-radius:16px;padding:12px;line-height:1}
+.doc-send-head .tax-note{margin-left:auto}
+@media(max-width:640px){.doc-send-head{flex-wrap:wrap}.doc-send-head .tax-note{margin-left:0}}
+.doc-upload{display:block}
+.doc-send-dest{color:#64748b;font-size:14px;line-height:1.5}.doc-send-dest a{color:#0b2a5b}
