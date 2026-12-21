@@ -1,0 +1,1 @@
+{"dependencies":{"express":"^4.21.2","multer":"^2.5.0","nodemailer":"^10.6.10","pg":"^8.13.1"},"name":"ligne15000","private":true,"scripts":{"start":"node server.js"},"version":"1.0.0"}
