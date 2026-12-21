@@ -13,7 +13,18 @@
 <div><b data-i="t2t">2. Téléversez</b><span data-i="t2">Photo de votre téléphone ou PDF de votre bibliothèque.</span></div>
 <div><b data-i="t3t">3. Envoyez</b><span data-i="t3">Votre préparateur reçoit tout et vous contacte.</span></div></div>
 
-<section class="card">
+<section class="card pricing" id="pricing">
+<div class="pricing-head"><div><p class="eyebrow" data-i="pricingEyebrow">Tarifs transparents</p><h2 data-i="pricingTitle">Choisissez votre service</h2><p data-i="pricingSub">Prix de départ en dollars canadiens, avant taxes. Le prix final peut varier selon la complexité du dossier.</p></div><div class="tax-note" data-i="plusTaxes">+ taxes</div></div>
+<div class="payment-rule" role="note">
+<h3 data-i="paymentTitle">💳 Paiement requis avec l'envoi des documents</h3>
+<p data-i="paymentRule">Le paiement doit être fait en même temps que la soumission des documents. Le travail commence le jour où le paiement est reçu. Seuls les services payés seront effectués — pas plus, pas moins.</p>
+<p><span data-i="interacLabel">Virement Interac (dépôt automatique) :</span> <a href="mailto:Xgsorg2009@gmail.com"><b>Xgsorg2009@gmail.com</b></a><br><span data-i="interacNote">Dans le message du virement, inscrivez votre nom complet et le service choisi.</span></p>
+</div>
+<div class="price-grid" id="priceGrid"></div>
+<p class="pricing-foot" data-i="pricingFoot">Un service supplémentaire ou un dossier plus complexe doit être payé avant d'être ajouté au travail.</p>
+</section>
+
+<section class="card" id="intake">
 <div class="steps"><div class="step on" id="st1" data-i="s1">1 · Vos infos</div><div class="step" id="st2" data-i="s2">2 · Feuillets</div><div class="step" id="st3" data-i="s3">3 · Documents</div><div class="step" id="st4" data-i="s4">4 · Envoi</div></div>
 <form id="form" novalidate>
 <div class="page" id="p1"><h2 data-i="p1t">Vos informations</h2><div class="grid">
@@ -21,6 +32,9 @@
 <label><span data-i="email">Courriel</span> *<input name="email" type="email" required autocomplete="email"></label>
 <label><span data-i="phone">Téléphone</span><input name="phone" type="tel" autocomplete="tel"></label>
 <label><span data-i="clientType">Type de client</span><select name="client_type" id="clientType"></select></label>
+<label><span data-i="selectedService">Service choisi</span> *<select name="selected_service" id="selectedService" required></select></label>
+<label><span data-i="rentalProperties">Immeubles locatifs à ajouter (+90 $ chacun)</span><input name="rental_properties" id="rentalProperties" type="number" min="0" max="100" step="1" value="0"></label>
+<div class="selected-price" id="selectedPrice" aria-live="polite"></div>
 <label><span data-i="year">Année d'imposition</span><select name="tax_year"><option>2025</option><option>2024</option><option>2023</option><option>2022</option></select></label>
 <label><span data-i="prov">Province de résidence</span><select name="province"><option>Québec</option><option>Ontario</option><option>Nouveau-Brunswick</option><option>Autre / Other</option></select></label>
 <label><span data-i="marital">État civil</span><select name="marital" id="marital"></select></label>
@@ -39,9 +53,11 @@
 <div class="page" id="p4" hidden><h2 data-i="p4t">Vérification et envoi</h2>
 <label><span data-i="notes">Notes pour votre préparateur</span><textarea name="notes" rows="3"></textarea></label>
 <div id="review"></div>
+<div class="payment-rule compact"><h3 data-i="paymentTitle">💳 Paiement requis avec l'envoi des documents</h3><p data-i="paymentRule">Le paiement doit être fait en même temps que la soumission des documents. Le travail commence le jour où le paiement est reçu. Seuls les services payés seront effectués — pas plus, pas moins.</p><p><span data-i="interacLabel">Virement Interac (dépôt automatique) :</span> <b>Xgsorg2009@gmail.com</b><br><span data-i="interacNote">Dans le message du virement, inscrivez votre nom complet et le service choisi.</span></p></div>
 <button type="button" class="btn secondary" id="calc" data-i="calc">Voir mon estimation</button>
 <div id="result"></div>
 <p class="warn" data-i="disclaimer">Estimation seulement — ce site n'est pas certifié par l'ARC. La transmission NETFILE/EFILE exige une certification ARC et un logiciel homologué; votre préparateur transmettra votre déclaration avec son logiciel certifié, après votre autorisation.</p>
+<label class="check"><input type="checkbox" name="payment_ack" required><span data-i="paymentAck">Je comprends que le paiement Interac doit être envoyé en même temps que mes documents, que le travail commence le jour où il est reçu et que seuls les services payés seront effectués. *</span></label>
 <label class="check"><input type="checkbox" name="consent" required><span data-i="consent">J'accepte que mes informations et documents soient utilisés pour préparer ma déclaration d'impôts. *</span></label>
 </div>
 
