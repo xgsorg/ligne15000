@@ -18,7 +18,7 @@ async function init(){
  await q(`CREATE TABLE IF NOT EXISTS documents(id ${USE_PG?'SERIAL PRIMARY KEY':'INTEGER PRIMARY KEY AUTOINCREMENT'},submission_id INTEGER,filename TEXT,mime TEXT,size INTEGER,data ${USE_PG?'BYTEA':'BLOB'},created_at BIGINT)`);
  try{await q(`ALTER TABLE submissions ADD COLUMN emailed INTEGER DEFAULT 0`);}catch(e){}
 }
-const upload=multer({storage:multer.memoryStorage(),limits:{fileSize:10*1024*1024,files:20},fileFilter:(req,file,cb)=>cb(null,/image\/|application\/pdf|spreadsheet|excel|csv|word|officedocument/.test(file.mimetype)||/\.(pdf|xlsx?|csv|docx?|jpe?g|png|webp|heic)$/i.test(file.originalname))});
+const upload=multer({storage:multer.memoryStorage(),limits:{fileSize:10*1024*1024,files:20},fileFilter:(req,file,cb)=>cb(null,/image\/|application\/pdf|spreadsheet|excel|csv|word|officedocument/.test(file.mimetype)||/\.(pdf|xlsx?|csv|docx?|jpe?g|png|webp|heic|txt)$/i.test(file.originalname))});
 app.get('/api/health',(req,res)=>res.json({ok:true,name:'LIGNE 15000',db:USE_PG?'postgres':'sqlite',persistent:USE_PG,netfile:false,email_configured:!!(PREPARER_EMAIL&&process.env.SMTP_HOST),note:'NETFILE/EFILE requires CRA certification'}));
 app.get('/api/config',(req,res)=>res.json({preparer_email:PREPARER_EMAIL||null,email_configured:!!(PREPARER_EMAIL&&process.env.SMTP_HOST),services:SERVICES,payment:{method:'Interac e-Transfer',email:'ligne15000@outlook.com',autodeposit:true}}));
 app.post('/api/estimate',(req,res)=>res.json(estimate(req.body||{})));
@@ -69,6 +69,34 @@ app.post('/api/submissions',upload.array('documents',20),async(req,res)=>{
  if(mail.emailed)await q('UPDATE submissions SET emailed=1 WHERE id=?',[id]);
  const mailto=PREPARER_EMAIL&&!mail.emailed?`mailto:${PREPARER_EMAIL}?subject=${encodeURIComponent('LIGNE 15000 — '+d.name)}&body=${encodeURIComponent(`Nom: ${d.name}\nCourriel: ${d.email}\nTéléphone: ${d.phone||''}\nService: ${d.payment.service_fr}\nAccompagnement comptes gouvernementaux: ${d.payment.gov_account_help?'oui ('+(d.payment.gov_account_help_addon?'+'+d.payment.gov_account_help_addon.toFixed(2)+' $':'service principal')+')':'non'}\nMontant supplémentaire: ${d.payment.custom_amount?d.payment.custom_amount.toFixed(2)+' $ ('+(d.payment.custom_amount_reason||'')+(d.payment.custom_amount_year?', année '+d.payment.custom_amount_year:'')+')':'aucun'}\nTotal final à envoyer par Interac: ${d.payment.amount_to_send_interac===null?'sur soumission':d.payment.amount_to_send_interac.toFixed(2)+' $ taxes incluses'} à ligne15000@outlook.com (note: nom complet + service + raison/année)\nDemande #${id} envoyée sur le site avec ${files.length} document(s).`)}`:null;
  res.json({ok:true,id,payment:d.payment,estimate:est,documents:files.length,emailed:mail.emailed,mailto,message:mail.emailed?'Demande envoyée au préparateur.':'Demande reçue et enregistrée.'});
+});
+
+async function sendDocumentEmail(d,files){
+ if(!PREPARER_EMAIL||!process.env.SMTP_HOST)return{emailed:false,reason:'smtp_not_configured'};
+ try{
+  const nodemailer=require('nodemailer');
+  const t=nodemailer.createTransport({host:process.env.SMTP_HOST,port:+(process.env.SMTP_PORT||587),secure:process.env.SMTP_SECURE==='true',auth:process.env.SMTP_USER?{user:process.env.SMTP_USER,pass:process.env.SMTP_PASS}:undefined});
+  const lines=[`Document(s) supplémentaire(s) — LIGNE 15000 (envoi direct, aucun service/paiement)`,`Nom: ${d.name||'(non indiqué)'}`,`Courriel: ${d.email||'(non indiqué)'}`,`Note: ${d.note||'(aucune)'}`,`Documents joints: ${files.length}`];
+  await t.sendMail({from:process.env.SMTP_FROM||process.env.SMTP_USER||PREPARER_EMAIL,to:PREPARER_EMAIL,replyTo:d.email||undefined,subject:`LIGNE 15000 — Document supplémentaire${d.name?' — '+d.name:''}`,text:lines.join('\n'),attachments:files.map(f=>({filename:f.originalname,content:f.buffer,contentType:f.mimetype}))});
+  return{emailed:true};
+ }catch(e){console.error('email',e.message);return{emailed:false,reason:'smtp_error'};}
+}
+// Standalone document send: forgotten / extra documents, no service or payment required.
+app.post('/api/document-send',upload.array('documents',20),async(req,res)=>{
+ const name=String(req.body.name||'').trim().slice(0,200);
+ const email=String(req.body.email||'').trim().slice(0,200);
+ const note=String(req.body.note||'').trim().slice(0,1000);
+ if(email&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))return res.status(400).json({error:'Courriel invalide / Invalid email'});
+ const files=req.files||[];
+ if(!files.length)return res.status(400).json({error:'Ajoutez au moins un document (photo, PDF, Excel, CSV ou Word) / Add at least one document (photo, PDF, Excel, CSV or Word)'});
+ const d={kind:'document_only',name:name||'(sans nom)',email,phone:'',note,lang:req.body.lang==='en'?'en':'fr',client_type:'document_only',selected_service:null,slips:{},payment:null,consent:true};
+ const est={income:'',federal_tax:'',quebec_tax:'',estimated_balance:'',disclaimer:'Envoi de document seulement / Document send only'};
+ const id=await insert('INSERT INTO submissions(created_at,name,email,phone,data,estimate) VALUES(?,?,?,?,?,?)',[Date.now(),d.name,email,'',JSON.stringify(d),JSON.stringify(est)]);
+ for(const f of files)await q('INSERT INTO documents(submission_id,filename,mime,size,data,created_at) VALUES(?,?,?,?,?,?)',[id,f.originalname,f.mimetype,f.size,f.buffer,Date.now()]);
+ const mail=await sendDocumentEmail(d,files);
+ if(mail.emailed)await q('UPDATE submissions SET emailed=1 WHERE id=?',[id]);
+ const mailto=PREPARER_EMAIL&&!mail.emailed?`mailto:${PREPARER_EMAIL}?subject=${encodeURIComponent('LIGNE 15000 — Document supplémentaire'+(name?' — '+name:''))}&body=${encodeURIComponent(`Bonjour,\nJe viens d'envoyer ${files.length} document(s) supplémentaire(s) sur le site LIGNE 15000 (envoi #${id}).${name?'\nNom: '+name:''}${email?'\nCourriel: '+email:''}${note?'\nNote: '+note:''}\nMerci !`)}`:null;
+ res.json({ok:true,id,kind:'document_only',documents:files.length,emailed:mail.emailed,mailto,message:mail.emailed?'Document(s) envoyé(s) au préparateur.':'Document(s) reçu(s) et enregistré(s).'});
 });
 function adminOk(req){const p=process.env.ADMIN_PASSWORD;if(!p)return false;const g=req.headers['x-admin-password']||req.query.pw||'';return g.length===p.length&&crypto.timingSafeEqual(Buffer.from(g),Buffer.from(p));}
 app.get('/api/admin/submissions',async(req,res)=>{if(!adminOk(req))return res.status(401).json({error:'Non autorisé'});const rows=await q('SELECT * FROM submissions ORDER BY id DESC');const docs=await q('SELECT id,submission_id,filename,mime,size FROM documents ORDER BY id');res.json(rows.map(r=>({...r,data:JSON.parse(r.data),estimate:JSON.parse(r.estimate),documents:docs.filter(x=>x.submission_id==r.id)})));});
