@@ -50,3 +50,26 @@ details{margin-top:8px}summary{cursor:pointer;color:#1256a0;font-weight:600}pre{
 @media(max-width:640px){.doc-send-head{flex-wrap:wrap}.doc-send-head .tax-note{margin-left:0}}
 .doc-upload{display:block}
 .doc-send-dest{color:#64748b;font-size:14px;line-height:1.5}.doc-send-dest a{color:#0b2a5b}
+
+.interac-send-btn{width:100%;margin-top:16px;font-size:18px;padding:17px 20px;background:linear-gradient(120deg,#0e9f6e,#067a52);box-shadow:0 10px 22px rgba(14,159,110,.28)}
+.interac-send-btn:disabled{background:#cbd5e1;box-shadow:none;cursor:not-allowed}
+.interac-hint{color:#64748b;font-size:13px;line-height:1.5;text-align:center;margin:10px 0 0}
+.interac-overlay{position:fixed;inset:0;background:rgba(11,42,91,.62);backdrop-filter:blur(3px);z-index:100;display:flex;align-items:flex-start;justify-content:center;overflow-y:auto;padding:22px 14px}
+.interac-overlay[hidden]{display:none}
+.interac-modal{position:relative;background:#fff;border-radius:20px;max-width:620px;width:100%;padding:30px 28px;box-shadow:0 24px 60px rgba(0,0,0,.3);margin:auto}
+.interac-modal h3{color:#0b2a5b;font-size:27px;margin:4px 36px 10px 0}
+.interac-close{position:absolute;top:14px;right:14px;width:38px;height:38px;border-radius:50%;border:1px solid #e2e8f0;background:#f8fafc;font-size:22px;line-height:1;cursor:pointer;color:#0b2a5b}
+.interac-honest{background:#fff7e6;border:1px solid #f5c451;color:#5f4300;border-radius:12px;padding:13px 15px;line-height:1.5;font-size:14px}
+.copy-rows{display:grid;gap:10px;margin:16px 0 6px}
+.copy-row{display:flex;justify-content:space-between;align-items:center;gap:14px;background:#f4fbf7;border:1.5px solid #c7e8d7;border-radius:14px;padding:13px 15px}
+.copy-row span{display:block;color:#64748b;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.05em}
+.copy-row b{color:#0b2a5b;font-size:17px;word-break:break-word}
+.copy-btn{flex:none;background:#0b2a5b;color:#fff;border:0;border-radius:10px;padding:11px 18px;font-weight:800;cursor:pointer}
+.copy-btn:hover{background:#1256a0}
+.interac-copied{min-height:20px;color:#067a52;font-weight:800;text-align:center;margin:6px 0 0}
+.interac-steps{color:#334155;line-height:1.55;padding-left:22px}
+.interac-bank-title{color:#0b2a5b;font-weight:850;font-size:18px;margin:18px 0 10px}
+.bank-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}@media(max-width:520px){.bank-grid{grid-template-columns:1fr}}
+.bank-btn{display:block;text-align:center;background:#eef2f7;border:1.5px solid #dbe4f0;color:#0b2a5b;border-radius:12px;padding:15px 12px;font-weight:800;text-decoration:none}
+.bank-btn:hover{border-color:#0e9f6e;background:#eafaf2;color:#067a52}
+.interac-foot{color:#64748b;font-size:14px;text-align:center;line-height:1.5;margin:16px 0 0}
