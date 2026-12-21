@@ -34,6 +34,10 @@
 <label><span data-i="clientType">Type de client</span><select name="client_type" id="clientType"></select></label>
 <label><span data-i="selectedService">Service choisi</span> *<select name="selected_service" id="selectedService" required></select></label>
 <label><span data-i="rentalProperties">Immeubles locatifs à ajouter (+103,48 $ chacun, taxes incluses)</span><input name="rental_properties" id="rentalProperties" type="number" min="0" max="100" step="1" value="0"></label>
+<label><span data-i="customAmount">Montant exact supplémentaire à envoyer ($, taxes incluses, optionnel)</span><input name="custom_amount" id="customAmount" type="number" min="0" max="100000" step="0.01" value="0" inputmode="decimal"></label>
+<label><span data-i="customYear">Année concernée (autre année, passée ou future)</span><input name="custom_amount_year" id="customAmountYear" type="number" min="1990" max="2100" step="1" placeholder="2024"></label>
+<label style="grid-column:1/-1"><span data-i="customReason">Raison du montant supplémentaire (services de plus, autre année…)</span><input name="custom_amount_reason" id="customAmountReason" type="text" maxlength="300"></label>
+<p class="warn" style="grid-column:1/-1" data-i="customHelp">Optionnel : ajoutez le montant exact que vous voulez envoyer en plus, par exemple pour des services supplémentaires ou une autre année d'imposition (passée ou future). Il s'ajoute au total, taxes incluses, tel qu'inscrit.</p>
 <div class="selected-price" id="selectedPrice" aria-live="polite"></div>
 <label><span data-i="year">Année d'imposition</span><select name="tax_year"><option>2025</option><option>2024</option><option>2023</option><option>2022</option></select></label>
 <label><span data-i="prov">Province de résidence</span><select name="province"><option>Québec</option><option>Ontario</option><option>Nouveau-Brunswick</option><option>Autre / Other</option></select></label>
