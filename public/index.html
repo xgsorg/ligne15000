@@ -34,6 +34,7 @@
 <label><span data-i="clientType">Type de client</span><select name="client_type" id="clientType"></select></label>
 <label><span data-i="selectedService">Service choisi</span> *<select name="selected_service" id="selectedService" required></select></label>
 <label><span data-i="rentalProperties">Immeubles locatifs à ajouter (+103,48 $ chacun, taxes incluses)</span><input name="rental_properties" id="rentalProperties" type="number" min="0" max="100" step="1" value="0"></label>
+<label class="check" style="grid-column:1/-1"><input type="checkbox" name="gov_account_help" id="govAccountHelp"><span data-i="govHelp">Ajouter : Service supplémentaire en ligne — Accompagnement pour l'ouverture de comptes gouvernementaux (Mon dossier, Mon dossier entreprise, etc.) — +68,98 $ taxes incluses (60 $ + taxes)</span></label>
 <label><span data-i="customAmount">Montant exact supplémentaire à envoyer ($, taxes incluses, optionnel)</span><input name="custom_amount" id="customAmount" type="number" min="0" max="100000" step="0.01" value="0" inputmode="decimal"></label>
 <label><span data-i="customYear">Année concernée (autre année, passée ou future)</span><input name="custom_amount_year" id="customAmountYear" type="number" min="1990" max="2100" step="1" placeholder="2024"></label>
 <label style="grid-column:1/-1"><span data-i="customReason">Raison du montant supplémentaire (services de plus, autre année…)</span><input name="custom_amount_reason" id="customAmountReason" type="text" maxlength="300"></label>
