@@ -1,0 +1,54 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LIGNE 15000 — Préparation d'impôts fédéral et Québec</title>
+<meta name="description" content="Préparation d'impôts fédéral et Québec. Remplissez vos feuillets, téléversez vos documents, envoyez en quelques clics.">
+<link rel="stylesheet" href="/style.css"></head><body>
+<div class="topbar"><div class="topbar-in"><div class="logo">LIGNE <span>15000</span></div>
+<div class="lang"><button id="frBtn" class="on">Français</button> <button id="enBtn">English</button></div></div></div>
+<header class="hero"><h1 data-i="heroTitle">Vos impôts, préparés simplement.</h1>
+<p data-i="heroSub">Fédéral et Québec. Remplissez vos feuillets, ajoutez vos documents en photo ou PDF, et envoyez le tout en quelques clics.</p>
+<div class="badges"><span data-i="b1">✓ Fédéral + Québec</span><span data-i="b2">✓ Envoi en quelques clics</span><span data-i="b3">✓ Vos documents en sécurité</span><span data-i="b4">✓ Particuliers · Entreprises · Corporations</span></div></header>
+<main>
+<div class="trust" style="margin-bottom:20px">
+<div><b data-i="t1t">1. Remplissez</b><span data-i="t1">Vos infos et vos feuillets, guidé étape par étape.</span></div>
+<div><b data-i="t2t">2. Téléversez</b><span data-i="t2">Photo de votre téléphone ou PDF de votre bibliothèque.</span></div>
+<div><b data-i="t3t">3. Envoyez</b><span data-i="t3">Votre préparateur reçoit tout et vous contacte.</span></div></div>
+
+<section class="card">
+<div class="steps"><div class="step on" id="st1" data-i="s1">1 · Vos infos</div><div class="step" id="st2" data-i="s2">2 · Feuillets</div><div class="step" id="st3" data-i="s3">3 · Documents</div><div class="step" id="st4" data-i="s4">4 · Envoi</div></div>
+<form id="form" novalidate>
+<div class="page" id="p1"><h2 data-i="p1t">Vos informations</h2><div class="grid">
+<label><span data-i="name">Nom complet</span> *<input name="name" required autocomplete="name"></label>
+<label><span data-i="email">Courriel</span> *<input name="email" type="email" required autocomplete="email"></label>
+<label><span data-i="phone">Téléphone</span><input name="phone" type="tel" autocomplete="tel"></label>
+<label><span data-i="clientType">Type de client</span><select name="client_type" id="clientType"></select></label>
+<label><span data-i="year">Année d'imposition</span><select name="tax_year"><option>2025</option><option>2024</option><option>2023</option><option>2022</option></select></label>
+<label><span data-i="prov">Province de résidence</span><select name="province"><option>Québec</option><option>Ontario</option><option>Nouveau-Brunswick</option><option>Autre / Other</option></select></label>
+<label><span data-i="marital">État civil</span><select name="marital" id="marital"></select></label>
+<label><span data-i="dependants">Enfants à charge</span><input name="dependants" type="number" min="0" value="0"></label>
+<label><span data-i="address">Adresse</span><input name="address" autocomplete="street-address"></label>
+</div><p class="warn" data-i="sinWarn">🔒 Ne transmettez jamais votre NAS complet sur ce site. Votre préparateur vous le demandera de façon sécurisée.</p></div>
+
+<div class="page" id="p2" hidden><h2 data-i="p2t">Feuillets, entreprise et corporation</h2><p data-i="p2sub">Cochez seulement les sections qui vous concernent : particulier, entreprise individuelle (T2125), corporation (T2), sommaires d'employeur, paie, location et gains en capital. Vous pouvez aussi téléverser vos documents à l'étape suivante.</p><div id="slips"></div></div>
+
+<div class="page" id="p3" hidden><h2 data-i="p3t">Vos documents</h2><p data-i="p3sub">Prenez une photo de vos feuillets ou choisissez-les dans votre bibliothèque. PDF acceptés. 10 Mo max par fichier.</p>
+<label class="upload" id="drop"><div style="font-size:40px">📎</div><b data-i="upload">Toucher pour ajouter des documents</b><br><span data-i="uploadSub">Photo, image, PDF, Excel, CSV ou Word — plusieurs fichiers possibles</span>
+<input id="files" type="file" accept="image/*,application/pdf,.xlsx,.xls,.csv,.doc,.docx" multiple></label>
+<div class="filelist" id="filelist"></div>
+<p data-i="docList">Exemples : T4, RL-1, RL-31, T2125, états financiers, T2, sommaires T4/T4A/RL-1, registres de paie, TPS/TVQ, baux, avis de cotisation, spécimen de chèque.</p></div>
+
+<div class="page" id="p4" hidden><h2 data-i="p4t">Vérification et envoi</h2>
+<label><span data-i="notes">Notes pour votre préparateur</span><textarea name="notes" rows="3"></textarea></label>
+<div id="review"></div>
+<button type="button" class="btn secondary" id="calc" data-i="calc">Voir mon estimation</button>
+<div id="result"></div>
+<p class="warn" data-i="disclaimer">Estimation seulement — ce site n'est pas certifié par l'ARC. La transmission NETFILE/EFILE exige une certification ARC et un logiciel homologué; votre préparateur transmettra votre déclaration avec son logiciel certifié, après votre autorisation.</p>
+<label class="check"><input type="checkbox" name="consent" required><span data-i="consent">J'accepte que mes informations et documents soient utilisés pour préparer ma déclaration d'impôts. *</span></label>
+</div>
+
+<div class="nav"><button type="button" class="btn secondary" id="back" hidden data-i="back">← Retour</button><span></span>
+<button type="button" class="btn" id="next" data-i="next">Continuer →</button>
+<button type="submit" class="btn" id="send" hidden data-i="send">Envoyer ma demande ✓</button></div>
+</form><div id="done"></div></section>
+</main>
+<footer>LIGNE 15000 · <a href="/terms.html" data-i="terms">Conditions</a> · <a href="/privacy.html" data-i="privacy">Confidentialité</a> · <a href="/admin.html">Admin</a></footer>
+<script src="/app.js"></script></body></html>
