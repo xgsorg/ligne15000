@@ -55,6 +55,13 @@ Parcours client en 4 étapes : infos → feuillets à remplir → documents → 
 - Au démarrage, le serveur vide les tables `documents` et `submissions` (purge des dossiers
   éventuellement enregistrés par une ancienne version); les tables restent ensuite vides.
 - Estimation 2025 fédéral + Québec (voir avertissement ci-dessous).
+- Adresses IP : le site ne lit, ne journalise, ne conserve et n'envoie jamais l'adresse IP des
+  visiteurs/clients (aucun en-tête de transfert utilisé, aucun outil d'analyse,
+  aucun traceur, aucun cookie de suivi; le compteur ne garde qu'un nombre total). Mention affichée
+  sur la page d'accueil et dans la politique de confidentialité (FR/EN). Note honnête, hors du
+  contrôle du site : le fournisseur d'hébergement peut tenir ses propres journaux techniques
+  transitoires (connexions au serveur) selon ses politiques — ce n'est pas le site qui les conserve
+  ni qui y associe les dossiers.
 - Admin `/admin.html` : avis aucun dossier conservé + compteur de visites anonyme (nombre seulement,
   aucune IP/identité; en mémoire, persisté dans `site_counter` seulement si `DATABASE_URL` est présent —
   sans base, il repart à zéro au redéploiement). Protégé par `ADMIN_PASSWORD`.
