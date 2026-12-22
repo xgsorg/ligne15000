@@ -111,3 +111,19 @@ details{margin-top:8px}summary{cursor:pointer;color:#1256a0;font-weight:600}pre{
 .chat-send{background:#0b2a5b;color:#fff;border:none;border-radius:12px;padding:12px 16px;font-weight:800;cursor:pointer}
 
 .hp{position:absolute!important;left:-9999px!important;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none}
+
+.reviews h2,.faq h2{font-size:30px;margin:2px 0 8px}
+.reviews-sub{color:#64748b;margin:0 0 18px;line-height:1.5}
+.trust-points{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+@media(max-width:820px){.trust-points{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:480px){.trust-points{grid-template-columns:1fr}}
+.trust-points div{background:#f4fbf7;border:1.5px solid #c7e8d7;border-radius:14px;padding:16px;text-align:center;line-height:1.45;color:#334155}
+.trust-points b{display:block;font-size:26px;margin-bottom:8px}
+.reviews-cta{text-align:center;margin:20px 0 0;color:#334155}
+.reviews-cta a{color:#0b2a5b}
+.faq-item{border:1.5px solid #dbe4f0;border-radius:14px;margin:10px 0;background:#fbfdff}
+.faq-item summary{cursor:pointer;padding:16px 18px;font-weight:800;color:#0b2a5b;list-style:none}
+.faq-item summary::-webkit-details-marker{display:none}
+.faq-item summary::after{content:"+";float:right;color:#0e9f6e;font-size:22px;line-height:1}
+.faq-item[open] summary::after{content:"−"}
+.faq-item p{margin:0;padding:0 18px 16px;color:#475569;line-height:1.55}
