@@ -292,13 +292,141 @@ function mailTransport(){
  const nodemailer=require('nodemailer');
  return nodemailer.createTransport({host:process.env.SMTP_HOST,port:+(process.env.SMTP_PORT||587),secure:process.env.SMTP_SECURE==='true',connectionTimeout:20000,greetingTimeout:20000,socketTimeout:20000,auth:process.env.SMTP_USER?{user:process.env.SMTP_USER,pass:process.env.SMTP_PASS}:undefined});
 }
+// --- Professional HTML email -------------------------------------------------
+// The plain-text dossier stays the fallback (template_params.message); the
+// HTML version (template_params.html_message, template body {{{html_message}}})
+// parses the same lines into ordered label/value tables: client first, then
+// service/payment highlighted, then slip/estimate details (JSON flattened
+// into rows, never raw JSON), then the documents list. Everything is escaped.
+function escapeHtml(v){
+ return String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+  .replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+}
+function humanizeKey(k){
+ const upper={t4:'T4',t4a:'T4A',t5:'T5',t2:'T2',t2125:'T2125',t776:'T776',rl1:'RL-1',rl31:'RL-31',rl3:'RL-3',rl24:'RL-24',rl8:'RL-8',t2202:'T2202',gst:'TPS',qst:'TVQ',itc:'CTI',itr:'RTI',cpp:'RPC',qpp:'RRQ',ei:'AE',qpip:'RQAP',net:'net',box:'case'};
+ return String(k).split('_').map(w=>{
+  if(upper[w.toLowerCase()])return upper[w.toLowerCase()];
+  const box=/^box(.+)$/i.exec(w);if(box)return'Case '+box[1].toUpperCase();
+  return w.charAt(0).toUpperCase()+w.slice(1);
+ }).join(' ');
+}
+function flattenJsonRows(value,prefix,rows){
+ if(value===null||value===undefined||value===''){rows.push({label:prefix,value:'—'});return;}
+ if(Array.isArray(value)){
+  if(!value.length){rows.push({label:prefix,value:'—'});return;}
+  value.forEach((v,i)=>flattenJsonRows(v,prefix?prefix+' '+(i+1):String(i+1),rows));return;
+ }
+ if(typeof value==='object'){
+  const entries=Object.entries(value);
+  if(!entries.length){rows.push({label:prefix,value:'—'});return;}
+  for(const[k,v]of entries)flattenJsonRows(v,prefix?prefix+' › '+humanizeKey(k):humanizeKey(k),rows);
+  return;
+ }
+ rows.push({label:prefix,value:String(value)});
+}
+function parseEmailSections(text){
+ const sections=[];let current={title:'Détails',rows:[]};sections.push(current);
+ const lines=String(text||'').split(/\r?\n/);
+ for(let i=0;i<lines.length;i++){
+  const line=lines[i].trim();
+  if(!line)continue;
+  if(line.startsWith('{')||line.startsWith('[')){
+   // Pretty-printed JSON block (slips / calculated sections / estimate):
+   // collect until braces balance, then flatten into ordered rows.
+   let block=line,depth=0,inStr=false,esc=false;
+   const scan=s=>{for(const ch of s){if(esc){esc=false;continue;}if(ch==='\\'){esc=true;continue;}
+    if(ch==='"')inStr=!inStr;else if(!inStr&&(ch==='{'||ch==='['))depth++;else if(!inStr&&(ch==='}'||ch===']'))depth--;}};
+   scan(line);
+   while(depth>0&&i+1<lines.length){i++;block+='\n'+lines[i];scan(lines[i]);}
+   try{flattenJsonRows(JSON.parse(block),'',current.rows);}
+   catch(e){current.rows.push({label:'Données',value:block});}
+   continue;
+  }
+  if(/^https?:\/\/\S+$/.test(line)){current.rows.push({label:'Lien',value:line,link:true});continue;}
+  const m=/^([^:]{2,110}):\s*(.*)$/.exec(line);
+  if(m&&!/https?$/i.test(m[1].trim())){
+   const label=m[1].trim(),value=m[2].trim();
+   if(!value){current={title:label,rows:[]};sections.push(current);continue;}
+   current.rows.push({label,value});continue;
+  }
+  if(!current.rows.length&&sections.length===1&&current.title==='Détails'){
+   current.title=line;continue; // e.g. "Nouvelle demande LIGNE 15000"
+  }
+  current.rows.push({label:'',value:line});
+ }
+ return sections.filter(s=>s.rows.length);
+}
+const CLIENT_LABEL=/^(nom|courriel|téléphone|telephone|nas complet|date de naissance|adresse complète|province|année|annee|type de client)/i;
+const PAYMENT_LABEL=/^(service choisi|option sommaires|prix de départ|service supplémentaire|comptes gouvernementaux|montant supplémentaire|total final|montant exact à envoyer|paiement|règle)/i;
+const HIGHLIGHT_LABEL=/^(service choisi|total final|montant exact à envoyer)/i;
+function renderEmailRows(rows){
+ return rows.map((r,i)=>{
+  const hot=HIGHLIGHT_LABEL.test(r.label);
+  const bg=hot?'#e7f6ec':(i%2?'#f4f7fb':'#ffffff');
+  let value=escapeHtml(r.value||'—').replace(/\n/g,'<br>');
+  if(r.link)value=`<a href="${escapeHtml(r.value)}" style="color:#0b5fa5;font-weight:bold;">Ouvrir le lien</a>`;
+  else if(/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(r.value))value=`<a href="mailto:${escapeHtml(r.value)}" style="color:#0b5fa5;">${value}</a>`;
+  const valueStyle=hot?'color:#0a6b35;font-weight:bold;font-size:16px;':'color:#1a2733;';
+  if(!r.label)return `<tr><td colspan="2" style="padding:10px 14px;background:${bg};border-bottom:1px solid #dde5ee;font-size:14px;line-height:1.5;${valueStyle}">${value}</td></tr>`;
+  return `<tr><td style="padding:9px 14px;background:${bg};border-bottom:1px solid #dde5ee;width:38%;vertical-align:top;font-size:13px;font-weight:bold;color:#33506e;">${escapeHtml(r.label)}</td>`+
+   `<td style="padding:9px 14px;background:${bg};border-bottom:1px solid #dde5ee;vertical-align:top;font-size:14px;line-height:1.5;word-break:break-word;${valueStyle}">${value}</td></tr>`;
+ }).join('');
+}
+function renderEmailSection(title,rows){
+ if(!rows.length)return '';
+ return `<h2 style="margin:22px 0 0;padding:9px 14px;background:#0b3d66;color:#ffffff;font-size:14px;letter-spacing:.4px;text-transform:uppercase;border-radius:8px 8px 0 0;">${escapeHtml(title)}</h2>`+
+  `<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;border:1px solid #dde5ee;border-top:none;">${renderEmailRows(rows)}</table>`;
+}
+function buildHtmlEmail(subject,text,attachments,skipped){
+ const parsed=parseEmailSections(text);
+ const client=[],payment=[],details=[],extraSections=[];
+ let documentsCount=null;
+ parsed.forEach((section,idx)=>{
+  if(idx>0){extraSections.push(section);return;}
+  for(const row of section.rows){
+   if(/^documents joints$/i.test(row.label)){documentsCount=row.value;continue;}
+   if(CLIENT_LABEL.test(row.label))client.push(row);
+   else if(PAYMENT_LABEL.test(row.label))payment.push(row);
+   else details.push(row);
+  }
+ });
+ const files=attachments||[],skippedNames=new Set((skipped||[]).map(f=>f.filename));
+ const docRows=[];
+ if(documentsCount!==null)docRows.push({label:'Nombre de documents',value:documentsCount});
+ files.forEach((f,i)=>{
+  const kb=Math.max(1,Math.round(Buffer.from(f.content).length/1024));
+  docRows.push({label:'Document '+(i+1),
+   value:f.filename+' ('+kb+' Ko)'+(skippedNames.has(f.filename)?' — ⚠️ TROP GROS, NON JOINT : demander au client de le renvoyer':'')});
+ });
+ if(files.length&&!docRows.some(r=>r.label.startsWith('Document')))
+  docRows.push({label:'Pièces jointes',value:files.map(f=>f.filename).join(', ')});
+ const when=new Date().toLocaleString('fr-CA',{timeZone:'America/Toronto',dateStyle:'full',timeStyle:'short'});
+ let body='';
+ body+=renderEmailSection('👤 Client',client);
+ body+=renderEmailSection('💳 Service et paiement',payment);
+ body+=renderEmailSection('📋 Détails',details);
+ for(const s of extraSections)body+=renderEmailSection('🧾 '+s.title,s.rows);
+ body+=renderEmailSection('📎 Documents',docRows);
+ if(!body)body=renderEmailSection('📋 Détails',[{label:'',value:String(text||'')}]);
+ return `<div style="margin:0;padding:24px 12px;background:#eef3f8;font-family:Arial,Helvetica,sans-serif;">`+
+  `<div style="max-width:680px;margin:0 auto;background:#ffffff;border-radius:12px;overflow:hidden;border:1px solid #d7e1ec;">`+
+  `<div style="background:#0b3d66;padding:22px 24px;border-bottom:5px solid #1db954;">`+
+  `<div style="color:#ffffff;font-size:26px;font-weight:bold;letter-spacing:1px;">LIGNE <span style="color:#1db954;">15000</span></div>`+
+  `<div style="color:#cfe2f2;font-size:14px;margin-top:6px;line-height:1.5;">${escapeHtml(subject)}</div>`+
+  `<div style="color:#8fb4d4;font-size:12px;margin-top:4px;">Reçu le ${escapeHtml(when)} (heure de Toronto)</div></div>`+
+  `<div style="padding:4px 20px 22px;">${body}</div>`+
+  `<div style="padding:14px 24px;background:#f4f7fb;border-top:1px solid #dde5ee;color:#5b7186;font-size:12px;line-height:1.6;">`+
+  `Dossier transmis par courriel seulement — rien n'est conservé sur le site. Répondez à ce courriel pour écrire directement au client.`+
+  `</div></div></div>`;
+}
 // Priority: EmailJS HTTPS API, then Mailjet, Resend, Brevo HTTPS APIs
 // (Railway blocks outbound SMTP), then SMTP fallback. All mail goes to the
 // preparer; replyTo is the client when known.
 // Attachments: [{filename, content:Buffer, contentType}].
 async function deliverEmail({subject,text,replyTo,attachments}){
  if(emailjsConfigured()){
-  // EmailJS template must use {{subject}} / {{message}} (and To Email =
+  // EmailJS template must use {{subject}} and body {{{html_message}}}
+  // (plain-text fallback stays in {{message}}; To Email =
   // ligne15000@outlook.com, Reply-To = {{email}}). Attachments: EmailJS
   // attaches template variables configured as "Attachment" in the template
   // (e.g. {{my_file}}, {{my_file_2}}, ...) when the value is a base64 data
@@ -313,7 +441,7 @@ async function deliverEmail({subject,text,replyTo,attachments}){
   if(skipped.length)message+='\nATTENTION: fichier(s) trop gros pour EmailJS, non joint(s) — demander au client de les renvoyer: '+skipped.map(f=>f.filename).join(', ');
   const validReply=replyTo&&/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(replyTo)?replyTo:undefined;
   const params={name:'LIGNE 15000',email:validReply||PREPARER_EMAIL,reply_to:validReply||PREPARER_EMAIL,to_email:PREPARER_EMAIL,
-   time:new Date().toISOString(),subject,message};
+   time:new Date().toISOString(),subject,message,html_message:buildHtmlEmail(subject,text,files,skipped)};
   included.forEach((f,i)=>{
    const dataUri='data:'+(f.contentType||'application/octet-stream')+';base64,'+Buffer.from(f.content).toString('base64');
    params[i===0?'my_file':'my_file_'+(i+1)]=dataUri;
@@ -331,7 +459,7 @@ async function deliverEmail({subject,text,replyTo,attachments}){
   return;
  }
  if(process.env.MAILJET_API_KEY&&process.env.MAILJET_SECRET_KEY){
-  const message={From:{Email:PREPARER_EMAIL,Name:'LIGNE 15000'},To:[{Email:PREPARER_EMAIL,Name:'LIGNE 15000'}],Subject:subject,TextPart:text};
+  const message={From:{Email:PREPARER_EMAIL,Name:'LIGNE 15000'},To:[{Email:PREPARER_EMAIL,Name:'LIGNE 15000'}],Subject:subject,TextPart:text,HTMLPart:buildHtmlEmail(subject,text,attachments)};
   if(replyTo&&/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(replyTo))message.ReplyTo={Email:replyTo};
   if(attachments&&attachments.length)message.Attachments=attachments.map(f=>({ContentType:f.contentType||'application/octet-stream',Filename:f.filename,Base64Content:Buffer.from(f.content).toString('base64')}));
   const ctrl=new AbortController();const timer=setTimeout(()=>ctrl.abort(),20000);
@@ -348,7 +476,7 @@ async function deliverEmail({subject,text,replyTo,attachments}){
   return;
  }
  if(process.env.RESEND_API_KEY){
-  const payload={from:process.env.RESEND_FROM||'LIGNE 15000 <onboarding@resend.dev>',to:[PREPARER_EMAIL],subject,text};
+  const payload={from:process.env.RESEND_FROM||'LIGNE 15000 <onboarding@resend.dev>',to:[PREPARER_EMAIL],subject,text,html:buildHtmlEmail(subject,text,attachments)};
   if(replyTo&&/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(replyTo))payload.reply_to=replyTo;
   if(attachments&&attachments.length)payload.attachments=attachments.map(f=>({filename:f.filename,content:Buffer.from(f.content).toString('base64')}));
   const ctrl=new AbortController();const timer=setTimeout(()=>ctrl.abort(),20000);
@@ -361,7 +489,7 @@ async function deliverEmail({subject,text,replyTo,attachments}){
   return;
  }
  if(process.env.BREVO_API_KEY){
-  const payload={sender:{email:PREPARER_EMAIL,name:'LIGNE 15000'},to:[{email:PREPARER_EMAIL}],subject,textContent:text};
+  const payload={sender:{email:PREPARER_EMAIL,name:'LIGNE 15000'},to:[{email:PREPARER_EMAIL}],subject,textContent:text,htmlContent:buildHtmlEmail(subject,text,attachments)};
   if(replyTo&&/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(replyTo))payload.replyTo={email:replyTo};
   if(attachments&&attachments.length)payload.attachment=attachments.map(f=>({name:f.filename,content:Buffer.from(f.content).toString('base64')}));
   const ctrl=new AbortController();const timer=setTimeout(()=>ctrl.abort(),20000);
@@ -375,7 +503,7 @@ async function deliverEmail({subject,text,replyTo,attachments}){
  }
  if(!process.env.SMTP_HOST)throw new Error('email_not_configured');
  await mailTransport().sendMail({from:process.env.SMTP_FROM||process.env.SMTP_USER||PREPARER_EMAIL,to:PREPARER_EMAIL,
-  replyTo:replyTo||undefined,subject,text,
+  replyTo:replyTo||undefined,subject,text,html:buildHtmlEmail(subject,text,attachments),
   attachments:(attachments||[]).map(f=>({filename:f.filename,content:f.content,contentType:f.contentType}))});
 }
 async function sendEmail(d,est,files){
