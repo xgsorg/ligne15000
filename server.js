@@ -286,15 +286,28 @@ function derive(d){
  // Corporation, employer summaries and payroll are intentionally NOT added to the personal estimate.
  return{...d,payment:paymentFor(d),client_type:d.client_type||'individual',employment_income:inc,other_income:other,tax_withheld:wh,rrsp,calculated_sections:calc};
 }
-function emailConfigured(){return !!(process.env.BREVO_API_KEY||process.env.SMTP_HOST);}
+function emailConfigured(){return !!(process.env.RESEND_API_KEY||process.env.BREVO_API_KEY||process.env.SMTP_HOST);}
 function mailTransport(){
  const nodemailer=require('nodemailer');
  return nodemailer.createTransport({host:process.env.SMTP_HOST,port:+(process.env.SMTP_PORT||587),secure:process.env.SMTP_SECURE==='true',connectionTimeout:20000,greetingTimeout:20000,socketTimeout:20000,auth:process.env.SMTP_USER?{user:process.env.SMTP_USER,pass:process.env.SMTP_PASS}:undefined});
 }
-// Primary: Brevo HTTPS API (Railway blocks outbound SMTP). SMTP is fallback
-// only when no Brevo key is set. All mail goes to the preparer; replyTo is
-// the client when known. Attachments: [{filename, content:Buffer}].
+// Priority: Resend HTTPS API, then Brevo HTTPS API (Railway blocks outbound
+// SMTP), then SMTP fallback. All mail goes to the preparer; replyTo is the
+// client when known. Attachments: [{filename, content:Buffer}].
 async function deliverEmail({subject,text,replyTo,attachments}){
+ if(process.env.RESEND_API_KEY){
+  const payload={from:process.env.RESEND_FROM||'LIGNE 15000 <onboarding@resend.dev>',to:[PREPARER_EMAIL],subject,text};
+  if(replyTo&&/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(replyTo))payload.reply_to=replyTo;
+  if(attachments&&attachments.length)payload.attachments=attachments.map(f=>({filename:f.filename,content:Buffer.from(f.content).toString('base64')}));
+  const ctrl=new AbortController();const timer=setTimeout(()=>ctrl.abort(),20000);
+  try{
+   const r=await fetch(process.env.RESEND_API_URL||'https://api.resend.com/emails',{method:'POST',signal:ctrl.signal,
+    headers:{Authorization:'Bearer '+process.env.RESEND_API_KEY,'content-type':'application/json'},
+    body:JSON.stringify(payload)});
+   if(!r.ok)throw new Error('Resend HTTP '+r.status);
+  }finally{clearTimeout(timer);}
+  return;
+ }
  if(process.env.BREVO_API_KEY){
   const payload={sender:{email:PREPARER_EMAIL,name:'LIGNE 15000'},to:[{email:PREPARER_EMAIL}],subject,textContent:text};
   if(replyTo&&/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(replyTo))payload.replyTo={email:replyTo};
@@ -565,4 +578,4 @@ app.use((err,req,res,next)=>{
  return res.status(tooBig?413:500).json({error:tooBig?'Requête trop volumineuse / Request too large':'Erreur interne / Internal error'});
 });
 app.use((req,res)=>res.status(404).json({error:'Introuvable / Not found'}));
-init().then(()=>app.listen(PORT,()=>console.log(`LIGNE 15000 on ${PORT}, db ${USE_PG?'Postgres':'SQLite'}, email ${process.env.BREVO_API_KEY?'Brevo HTTPS':process.env.SMTP_HOST?'SMTP':'NOT CONFIGURED'}, storage email-only (dossiers not stored)`))).catch(e=>{console.error(e);process.exit(1);});
+init().then(()=>app.listen(PORT,()=>console.log(`LIGNE 15000 on ${PORT}, db ${USE_PG?'Postgres':'SQLite'}, email ${process.env.RESEND_API_KEY?'Resend HTTPS':process.env.BREVO_API_KEY?'Brevo HTTPS':process.env.SMTP_HOST?'SMTP':'NOT CONFIGURED'}, storage email-only (dossiers not stored)`))).catch(e=>{console.error(e);process.exit(1);});
