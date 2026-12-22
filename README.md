@@ -58,7 +58,7 @@ Parcours client en 4 étapes : infos → feuillets à remplir → documents → 
 - Admin `/admin.html` : avis aucun dossier conservé + compteur de visites anonyme (nombre seulement,
   aucune IP/identité; en mémoire, persisté dans `site_counter` seulement si `DATABASE_URL` est présent —
   sans base, il repart à zéro au redéploiement). Protégé par `ADMIN_PASSWORD`.
-- Bandeau d'annonce : variable `SITE_ANNOUNCEMENT` (vide = caché), affiché en haut du site, même texte FR/EN.
+- Bulle promotion/info : bouton rond flottant 📣 bas-gauche (le clavardage 💬 est bas-droite), clic = petite bulle au-dessus du bouton, clic à nouveau ou × = fermée. Texte par défaut FR/EN selon la langue du site; variable `SITE_ANNOUNCEMENT` pour le remplacer (même texte FR/EN).
 - Clavardage en direct (bouton 💬 bas-droite) : robot à règles FR/EN qui répond **uniquement** sur
   LIGNE 15000 (services, prix taxes incluses, Interac ligne15000@outlook.com, documents/feuillets,
   délais, NAS/date de naissance/adresse requis au formulaire, dossiers non conservés/courriel seulement,
@@ -100,7 +100,7 @@ Parcours client en 4 étapes : infos → feuillets à remplir → documents → 
 - `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `SMTP_SECURE` : envoi courriel,
   **obligatoire**. Sans SMTP ou en cas d'échec d'envoi : erreur 502 au client (réessayer/contacter),
   rien n'est conservé sur le site.
-- `SITE_ANNOUNCEMENT` : texte du bandeau en haut du site (vide = aucun bandeau).
+- `SITE_ANNOUNCEMENT` : texte de la bulle promotion/info (bouton 📣 bas-gauche); vide = texte par défaut FR/EN.
 - `ADMIN_PASSWORD` : mot de passe admin pour le compteur de visites et les réponses au clavardage
   (`/admin-chat.html`); sert aussi à signer (HMAC) le jeton du lien de réponse envoyé par courriel
   de notification. Sans cette variable, ces routes répondent 503 et aucune notification n'est envoyée.
