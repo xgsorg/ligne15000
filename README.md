@@ -55,8 +55,18 @@ Parcours client en 4 étapes : infos → feuillets à remplir → documents → 
 - Au démarrage, le serveur vide les tables `documents` et `submissions` (purge des dossiers
   éventuellement enregistrés par une ancienne version); les tables restent ensuite vides.
 - Estimation 2025 fédéral + Québec (voir avertissement ci-dessous).
-- Adresses IP : le site ne lit, ne journalise, ne conserve et n'envoie jamais l'adresse IP des
-  visiteurs/clients (aucun en-tête de transfert utilisé, aucun outil d'analyse,
+- Sécurité / anti-abus : en-têtes CSP/HSTS/nosniff/frame-deny/referrer/permissions, `x-powered-by`
+  désactivé, limites de taille (JSON 256 Ko, fichiers 10 Mo, total 60 Mo), rate limiting, champ
+  piège (honeypot) sur les formulaires et le clavardage, blocage des motifs SQLi/XSS/traversal,
+  validation des téléversements par octets magiques (exécutables/scripts/HTML/SVG refusés, double
+  extension refusée), verrouillage admin après 5 échecs (15 min), limites anti-spam du clavardage.
+  Détecteur d'intrusion en mémoire : 5 événements suspects/10 min → blocage temporaire 30 min de la
+  clé hachée + alerte courriel à ligne15000@outlook.com (max 1/heure, type d'événement et nombre
+  seulement, aucune IP, aucune donnée client).
+- Adresses IP : l'adresse brute n'est jamais journalisée, conservée ni envoyée par courriel. Pour le
+  rate limiting/détecteur seulement, elle est hachée (HMAC, sel aléatoire par processus) et seule
+  l'empreinte est gardée en mémoire quelques minutes puis effacée. Le site ne conserve pas l'adresse IP des
+  visiteurs/clients (aucun outil d'analyse,
   aucun traceur, aucun cookie de suivi; le compteur ne garde qu'un nombre total). Mention affichée
   sur la page d'accueil et dans la politique de confidentialité (FR/EN). Note honnête, hors du
   contrôle du site : le fournisseur d'hébergement peut tenir ses propres journaux techniques

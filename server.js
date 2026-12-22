@@ -31,10 +31,155 @@ function validateGovIdentity(d){
  return null;
 }
 
-app.use(express.json({limit:'2mb'}));
+
+// --- Security hardening -------------------------------------------------
+// Raw client IPs are NEVER stored, logged or emailed. For rate limiting /
+// intrusion detection only, the address is immediately turned into an HMAC
+// hash with a random per-process salt; only that hash is kept, in memory,
+// for a few minutes, then it expires. Restarting the server wipes it all.
+app.disable('x-powered-by');
+app.use((req,res,next)=>{
+ res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'self'; frame-ancestors 'none'; object-src 'none'");
+ res.setHeader('Strict-Transport-Security','max-age=31536000; includeSubDomains');
+ res.setHeader('X-Content-Type-Options','nosniff');
+ res.setHeader('X-Frame-Options','DENY');
+ res.setHeader('Referrer-Policy','no-referrer');
+ res.setHeader('Permissions-Policy','camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()');
+ res.setHeader('Cross-Origin-Opener-Policy','same-origin');
+ res.setHeader('Cross-Origin-Resource-Policy','same-origin');
+ res.setHeader('X-Permitted-Cross-Domain-Policies','none');
+ if(req.path.startsWith('/api/')||req.path.startsWith('/admin'))res.setHeader('Cache-Control','no-store');
+ next();
+});
+const RATE_SALT=crypto.randomBytes(32);
+function clientKey(req){
+ // Rightmost X-Forwarded-For entry is the one appended by the hosting proxy
+ // (leftmost entries can be spoofed by the client). The raw value lives only
+ // in this local variable long enough to hash it; it is never kept.
+ const xff=String(req.headers['x-forwarded-for']||'').split(',').map(v=>v.trim()).filter(Boolean);
+ const raw=xff.length?xff[xff.length-1]:(req.socket&&req.socket.remoteAddress)||'unknown';
+ return crypto.createHmac('sha256',RATE_SALT).update(raw).digest('hex');
+}
+const rateBuckets=new Map(),suspiciousByKey=new Map(),blockedUntil=new Map(),adminFails=new Map();
+let lastSecurityAlertAt=0;
+const SECURITY_GENERIC={error:'Requête refusée pour des raisons de sécurité. / Request refused for security reasons.'};
+function pruneSecurityMaps(){
+ const now=Date.now();
+ for(const[k,v]of rateBuckets)if(now>v.resetAt)rateBuckets.delete(k);
+ for(const[k,arr]of suspiciousByKey){const kept=arr.filter(t=>now-t<10*60*1000);if(kept.length)suspiciousByKey.set(k,kept);else suspiciousByKey.delete(k);}
+ for(const[k,until]of blockedUntil)if(now>until)blockedUntil.delete(k);
+ for(const[k,v]of adminFails)if(now>v.lockUntil&&now-v.lastAt>15*60*1000)adminFails.delete(k);
+}
+setInterval(pruneSecurityMaps,60*1000).unref();
+// Intrusion alert to King: event type + count only. No IP, no client data,
+// no message content, no path. At most one email per hour.
+async function alertSecurity(type,count){
+ const now=Date.now();
+ if(now-lastSecurityAlertAt<60*60*1000)return;
+ lastSecurityAlertAt=now;
+ if(!process.env.SMTP_HOST)return;
+ try{
+  await mailTransport().sendMail({from:process.env.SMTP_FROM||process.env.SMTP_USER||PREPARER_EMAIL,to:PREPARER_EMAIL,
+   subject:'LIGNE 15000 — Alerte sécurité / Security alert',
+   text:['Activité suspecte détectée sur le site LIGNE 15000 et bloquée temporairement.',
+   `Type d'événement : ${type}`,`Nombre d'événements suspects (10 dernières minutes) : ${count}`,
+   `Heure : ${new Date(now).toISOString()}`,'',
+   'Aucune adresse IP et aucune donnée client ne sont conservées ni incluses dans cette alerte.',
+   'Le blocage temporaire dure 30 minutes. Aucune action requise si le site fonctionne normalement.'].join('\n')});
+ }catch(e){/* never let alerting break the site; nothing sensitive is logged */}
+}
+function recordSuspicious(req,type){
+ const key=clientKey(req),now=Date.now();
+ const arr=(suspiciousByKey.get(key)||[]).filter(t=>now-t<10*60*1000);
+ arr.push(now);suspiciousByKey.set(key,arr);
+ if(arr.length>=5){
+  blockedUntil.set(key,now+30*60*1000); // temporary block of the hashed key only
+  alertSecurity(type,arr.length).catch(()=>{});
+ }
+ return arr.length;
+}
+function isBlocked(req){const until=blockedUntil.get(clientKey(req));return !!(until&&Date.now()<until);}
+app.use((req,res,next)=>{
+ if(req.path.startsWith('/api/')&&isBlocked(req))
+  return res.status(429).json({error:'Trop de requêtes suspectes. Réessayez plus tard. / Too many suspicious requests. Try again later.'});
+ // Probe paths for known attack targets (env files, admin panels of other CMS…)
+ let p=req.path;try{p=decodeURIComponent(p);}catch(e){}
+ if(/(^|\/)(\.env|\.git|\.aws|wp-admin|wp-login|phpmyadmin|xmlrpc\.php|config\.php|etc\/passwd)/i.test(p)||/\.(php|asp|aspx|jsp|cgi|sh)$/i.test(p)){
+  recordSuspicious(req,'path_probe');
+  return res.status(404).json({error:'Introuvable / Not found'});
+ }
+ next();
+});
+function rateLimit(bucket,max,windowMs){
+ return (req,res,next)=>{
+  const key=bucket+':'+clientKey(req),now=Date.now();
+  let b=rateBuckets.get(key);
+  if(!b||now>b.resetAt){b={count:0,resetAt:now+windowMs};rateBuckets.set(key,b);}
+  b.count++;
+  if(b.count>max){
+   recordSuspicious(req,'rate_limit');
+   res.setHeader('Retry-After',String(Math.max(1,Math.ceil((b.resetAt-now)/1000))));
+   return res.status(429).json({error:'Trop de requêtes. Attendez un moment puis réessayez. / Too many requests. Wait a moment and try again.'});
+  }
+  next();
+ };
+}
+// Common attack patterns. Deliberately specific so normal French/English tax
+// notes (apostrophes, "select", amounts…) are not refused.
+const ATTACK_PATTERNS=[
+ /<\s*(script|iframe|object|embed|svg|math|form|base|meta|link)\b/i,
+ /<[^>]+\bon\w+\s*=/i,
+ /\b(javascript|vbscript)\s*:/i,
+ /data\s*:\s*text\/html/i,
+ /\bunion\s+(all\s+)?select\b/i,
+ /\bselect\b[^;]{0,200}\bfrom\b/i,
+ /\b(insert\s+into|drop\s+table|delete\s+from|truncate\s+table|alter\s+table)\b/i,
+ /\bupdate\b[^;]{0,120}\bset\b/i,
+ /('\s*or\s*'?\d+'?\s*=\s*'?\d+|'\s*or\s*'[^']*'\s*=\s*')/i,
+ /;\s*(drop|delete|insert|update|select)\b/i,
+ /\b(xp_cmdshell|information_schema|pg_sleep|benchmark\s*\(|sleep\s*\(\s*\d)/i,
+ /(\.\.[\/\\]|%2e%2e|\/etc\/passwd|boot\.ini)/i,
+ /;\s*(rm|curl|wget|bash|sh|powershell|cmd)\b/i,
+ /\|\s*(bash|sh|powershell)\b/i,
+ /<\?php/i,
+];
+function containsAttack(value,depth){
+ if(depth>8)return true;
+ if(typeof value==='string'){
+  if(value.includes('\0'))return true;
+  let decoded=value;try{decoded=decodeURIComponent(value);}catch(e){}
+  return ATTACK_PATTERNS.some(re=>re.test(value)||re.test(decoded));
+ }
+ if(Array.isArray(value))return value.some(v=>containsAttack(v,depth+1));
+ if(value&&typeof value==='object'){
+  for(const[k,v]of Object.entries(value)){
+   if(k==='__proto__'||k==='constructor'||k==='prototype')return true;
+   if(containsAttack(k,depth+1)||containsAttack(v,depth+1))return true;
+  }
+ }
+ return false;
+}
+function rejectAttack(req,res,value){
+ if(!containsAttack(value,0))return false;
+ recordSuspicious(req,'attack_pattern');
+ res.status(400).json(SECURITY_GENERIC);
+ return true;
+}
+function honeypotTripped(req,res,obj){
+ const v=obj&&(obj.website_url||obj.website||obj.company_website);
+ if(!v||!String(v).trim())return false;
+ recordSuspicious(req,'honeypot');
+ res.status(400).json(SECURITY_GENERIC);
+ return true;
+}
+
+app.use(express.json({limit:'256kb'}));
+app.use(express.urlencoded({extended:false,limit:'32kb'}));
+app.use('/api',(req,res,next)=>{if(req.body&&rejectAttack(req,res,req.body))return;next();});
+app.use('/api',rateLimit('api',600,10*60*1000));
 // Anonymous visit counter: count only, no IP/identity ever stored.
 app.use((req,res,next)=>{if(req.method==='GET'&&req.path==='/')incrementVisit();next();});
-app.use(express.static(path.join(__dirname,'public')));
+app.use(express.static(path.join(__dirname,'public'),{dotfiles:'deny',fallthrough:true}));
 const DB_URL=process.env.DATABASE_URL||process.env.LIGNE15000_DATABASE_URL;const USE_PG=!!DB_URL;let pool,sqlite;
 if(USE_PG){const{Pool}=require('pg');pool=new Pool({connectionString:DB_URL,ssl:/sslmode=require|neon\.tech|railway|render|supabase/.test(DB_URL)?{rejectUnauthorized:false}:undefined});}
 else{const{DatabaseSync}=require('node:sqlite');fs.mkdirSync(path.join(__dirname,'data'),{recursive:true});sqlite=new DatabaseSync(process.env.DB_PATH||path.join(__dirname,'data','ligne15000.db'));}
@@ -57,10 +202,69 @@ async function init(){
 }
 let visits=0;
 function incrementVisit(){visits++;if(USE_PG)q('UPDATE site_counter SET count=? WHERE id=1',[visits]).catch(()=>{});}
-const upload=multer({storage:multer.memoryStorage(),limits:{fileSize:10*1024*1024,files:20},fileFilter:(req,file,cb)=>cb(null,/image\/|application\/pdf|spreadsheet|excel|csv|word|officedocument/.test(file.mimetype)||/\.(pdf|xlsx?|csv|docx?|jpe?g|png|webp|heic|txt)$/i.test(file.originalname))});
+const upload=multer({storage:multer.memoryStorage(),limits:{fileSize:10*1024*1024,files:20,fields:20,fieldSize:256*1024,parts:45}});
+const ALLOWED_UPLOAD_EXT=new Set(['pdf','jpg','jpeg','png','gif','webp','heic','heif','xlsx','xls','csv','doc','docx','txt']);
+const DANGEROUS_EXT=new Set(['exe','dll','bat','cmd','sh','bash','ps1','vbs','js','mjs','jar','msi','com','scr','html','htm','svg','xml','php','asp','aspx','jsp','py','rb','pl','zip','rar','7z','xlsm','docm','pptm','hta','lnk','reg','wsf','cpl','inf']);
+function validUpload(f){
+ const name=String(f.originalname||'');
+ const parts=name.toLowerCase().split('.');
+ const ext=parts.length>1?parts[parts.length-1]:'';
+ if(!ALLOWED_UPLOAD_EXT.has(ext))return false;
+ if(parts.slice(1,-1).some(p=>DANGEROUS_EXT.has(p)))return false; // double extension, e.g. t4.pdf.exe / t4.exe.pdf
+ const b=f.buffer||Buffer.alloc(0);
+ if(!b.length)return false;
+ const head=b.subarray(0,4096);
+ const headText=head.toString('latin1');
+ // Executables / scripts / markup are refused whatever the extension says.
+ if(b[0]===0x4d&&b[1]===0x5a)return false; // MZ executable
+ if(b[0]===0x7f&&headText.startsWith('\x7fELF'))return false;
+ if(/^\s*(#!|<\?php|<\s*script|<\s*html|<!doctype\s+html|<\s*svg)/i.test(headText))return false;
+ const starts=(...bytes)=>bytes.every((v,i)=>b[i]===v);
+ switch(ext){
+  case 'pdf':return headText.startsWith('%PDF-');
+  case 'jpg':case 'jpeg':return starts(0xff,0xd8,0xff);
+  case 'png':return starts(0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a);
+  case 'gif':return headText.startsWith('GIF87a')||headText.startsWith('GIF89a');
+  case 'webp':return headText.startsWith('RIFF')&&headText.slice(8,12)==='WEBP';
+  case 'heic':case 'heif':return headText.slice(4,8)==='ftyp'&&/^(heic|heix|hevc|mif1|mif2|heim|heis|hevm|hevs|avif)/.test(headText.slice(8,12));
+  case 'xlsx':case 'docx':return starts(0x50,0x4b,0x03,0x04); // OOXML zip container
+  case 'xls':case 'doc':return starts(0xd0,0xcf,0x11,0xe0,0xa1,0xb1,0x1a,0xe1); // OLE compound file
+  case 'csv':case 'txt':{
+   if(b.includes(0))return false;
+   const text=b.toString('utf8');
+   return !/<\s*(script|html|svg|iframe)\b/i.test(text)&&!/^\s*#!/.test(text);
+  }
+  default:return false;
+ }
+}
+function safeFilename(name){
+ const base=String(name||'document').split(/[\\/]/).pop().replace(/[\r\n"]/g,'').trim().slice(0,180);
+ return base||'document';
+}
+const uploadDocs=(req,res,next)=>{
+ upload.array('documents',20)(req,res,err=>{
+  if(err){
+   const tooBig=err.code==='LIMIT_FILE_SIZE'||err.code==='LIMIT_FILE_COUNT'||err.code==='LIMIT_FIELD_VALUE';
+   if(tooBig)recordSuspicious(req,'oversized_upload');
+   return res.status(tooBig?413:400).json({error:tooBig?'Fichier trop volumineux (10 Mo max chacun) / File too large (10 MB max each)':'Téléversement refusé / Upload refused'});
+  }
+  const files=req.files||[];
+  if(files.reduce((a,f)=>a+(f.size||0),0)>60*1024*1024){
+   recordSuspicious(req,'oversized_upload');
+   return res.status(413).json({error:'Documents trop volumineux au total / Documents too large in total'});
+  }
+  if(files.some(f=>!validUpload(f))){
+   recordSuspicious(req,'bad_upload');
+   return res.status(400).json({error:'Type de document refusé pour des raisons de sécurité (photo, PDF, Excel, CSV ou Word seulement) / Document type refused for security reasons (photo, PDF, Excel, CSV or Word only)'});
+  }
+  files.forEach(f=>{f.originalname=safeFilename(f.originalname);});
+  next();
+ });
+};
+
 app.get('/api/health',(req,res)=>res.json({ok:true,name:'LIGNE 15000',db:USE_PG?'postgres':'sqlite',persistent:false,storage:'email_only',dossiers_stored:false,announcement:process.env.SITE_ANNOUNCEMENT||'',chat:true,netfile:false,email_configured:!!process.env.SMTP_HOST,note:'NETFILE/EFILE requires CRA certification'}));
 app.get('/api/config',(req,res)=>res.json({announcement:process.env.SITE_ANNOUNCEMENT||'',preparer_email:PREPARER_EMAIL,email_configured:!!process.env.SMTP_HOST,storage:'email_only',dossiers_stored:false,services:SERVICES,payment:{method:'Interac e-Transfer',email:'ligne15000@outlook.com',autodeposit:true}}));
-app.post('/api/estimate',(req,res)=>res.json(estimate(req.body||{})));
+app.post('/api/estimate',rateLimit('estimate',60,10*60*1000),(req,res)=>res.json(estimate(req.body||{})));
 function derive(d){
  const s=d.slips||{};let inc=+d.employment_income||0,other=+d.other_income||0,wh=+d.tax_withheld||0,rrsp=+d.rrsp||0;
  const num=v=>Math.max(0,parseFloat(v)||0);const sum=(o,ks)=>ks.reduce((a,k)=>a+num(o&&o[k]),0);const r=n=>Math.round(n*100)/100;
@@ -97,8 +301,12 @@ async function sendEmail(d,est,files){
 }
 // If email delivery fails, nothing is stored as a fallback: the client must retry.
 const EMAIL_FAIL={error:'L\'envoi par courriel a échoué et votre dossier n\'a pas été enregistré sur le site. Réessayez dans quelques minutes ou contactez ligne15000@outlook.com. / Email delivery failed and your file was not stored on this site. Please try again in a few minutes or contact ligne15000@outlook.com.'};
-app.post('/api/submissions',upload.array('documents',20),async(req,res)=>{
+app.post('/api/submissions',rateLimit('submission',10,15*60*1000),uploadDocs,async(req,res)=>{
+ if(honeypotTripped(req,res,req.body))return;
  let d={};try{d=JSON.parse(req.body.data||'{}');}catch(e){return res.status(400).json({error:'Données invalides / Invalid data'});}
+ if(honeypotTripped(req,res,d))return;
+ if(rejectAttack(req,res,d))return;
+ delete d.website_url;delete d.website;delete d.company_website;
  if(!d.name||!d.email||!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.email))return res.status(400).json({error:'Nom et courriel valide requis / Name and valid email required'});
  const identityError=validateIdentity(d)||validateGovIdentity(d);if(identityError)return res.status(400).json({error:identityError});
  const _ca0=parseFloat(d.custom_amount);if(!SERVICES[d.selected_service]&&!(_ca0>0&&String(d.custom_amount_reason||'').trim()))return res.status(400).json({error:'Choisissez un service ou inscrivez un montant libre avec sa raison / Choose a service or enter a custom amount with its reason'});
@@ -122,7 +330,9 @@ async function sendDocumentEmail(d,files){
  }catch(e){console.error('email',e.message);return{emailed:false,reason:'smtp_error'};}
 }
 // Standalone document send: forgotten / extra documents, no service or payment required.
-app.post('/api/document-send',upload.array('documents',20),async(req,res)=>{
+app.post('/api/document-send',rateLimit('document-send',10,15*60*1000),uploadDocs,async(req,res)=>{
+ if(honeypotTripped(req,res,req.body))return;
+ if(rejectAttack(req,res,{name:req.body.name,email:req.body.email,note:req.body.note}))return;
  const name=String(req.body.name||'').trim().slice(0,200);
  const email=String(req.body.email||'').trim().slice(0,200);
  const note=String(req.body.note||'').trim().slice(0,1000);
@@ -262,13 +472,21 @@ function robotReply(raw,lang){
 }
 function getChat(id){cleanChats();let c=id&&chats.get(id);if(!c){c={id:crypto.randomUUID(),created:Date.now(),updated:Date.now(),messages:[]};chats.set(c.id,c);}return c;}
 const pubChat=c=>({id:c.id,created:c.created,updated:c.updated,messages:c.messages});
-app.post('/api/chat',(req,res)=>{
+app.post('/api/chat',rateLimit('chat',20,60*1000),(req,res)=>{
+ if(honeypotTripped(req,res,req.body||{}))return;
+ if(rejectAttack(req,res,String((req.body||{}).message||'')))return;
  const message=String((req.body||{}).message||'').trim().slice(0,1000);
  if(!message)return res.status(400).json({error:'Message requis / Message required'});
- const sessionId=(req.body||{}).session_id;
+ const rawSession=(req.body||{}).session_id;
+ const sessionId=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(rawSession||''))?rawSession:null;
  cleanChats();
  const isNew=!(sessionId&&chats.has(sessionId));
  const c=getChat(sessionId);
+ const recentClient=c.messages.filter(m=>m.from==='client'&&Date.now()-m.at<60*1000);
+ if(c.messages.length>=200||recentClient.filter(m=>m.text===message.replace(/\d[\d -]{7,}\d/g,'***')).length>=5){
+  recordSuspicious(req,'chat_spam');
+  return res.status(429).json({error:'Trop de messages. Attendez un moment. / Too many messages. Wait a moment.'});
+ }
  const safe=message.replace(/\d[\d -]{7,}\d/g,'***'); // never keep a SIN-like number in chat memory
  c.messages.push({from:'client',text:safe,at:Date.now()});
  const reply=robotReply(message,(req.body||{}).lang);
@@ -290,7 +508,18 @@ function adminOk(req){
 }
 function requireAdmin(req,res,next){
  if(!process.env.ADMIN_PASSWORD)return res.status(503).json({error:'ADMIN_PASSWORD non configuré / not configured'});
- if(!adminOk(req))return res.status(401).json({error:'Lien expiré ou mot de passe incorrect / Expired link or wrong password'});
+ const key=clientKey(req),now=Date.now(),fail=adminFails.get(key);
+ if(fail&&now<fail.lockUntil)
+  return res.status(429).json({error:'Trop de tentatives. Réessayez dans 15 minutes. / Too many attempts. Try again in 15 minutes.'});
+ if(!adminOk(req)){
+  const entry=fail||{count:0,lockUntil:0,lastAt:0};
+  entry.count++;entry.lastAt=now;
+  if(entry.count>=5){entry.lockUntil=now+15*60*1000;entry.count=0;}
+  adminFails.set(key,entry);
+  recordSuspicious(req,'admin_auth_fail');
+  return res.status(entry.lockUntil>now?429:401).json({error:entry.lockUntil>now?'Trop de tentatives. Réessayez dans 15 minutes. / Too many attempts. Try again in 15 minutes.':'Lien expiré ou mot de passe incorrect / Expired link or wrong password'});
+ }
+ adminFails.delete(key);
  next();
 }
 app.get('/api/admin/stats',requireAdmin,(req,res)=>{cleanChats();res.json({visits,announcement:process.env.SITE_ANNOUNCEMENT||'',conversations:chats.size});});
@@ -298,10 +527,21 @@ app.get('/api/admin/chats',requireAdmin,(req,res)=>{cleanChats();res.json([...ch
 app.post('/api/admin/chats/:id/reply',requireAdmin,(req,res)=>{
  cleanChats();const c=chats.get(req.params.id);
  if(!c)return res.status(404).json({error:'Conversation expirée / Conversation expired'});
+ if(rejectAttack(req,res,String((req.body||{}).text||'')))return;
  const text=String((req.body||{}).text||'').trim().slice(0,2000);
  if(!text)return res.status(400).json({error:'Texte requis / Text required'});
  c.messages.push({from:'admin',text,at:Date.now()});c.updated=Date.now();
  res.json(pubChat(c));
 });
 
+// Generic errors only: never leak stack traces or internals to clients.
+app.use((err,req,res,next)=>{
+ if(res.headersSent)return next(err);
+ const tooBig=err&&(err.type==='entity.too.large'||err.code==='LIMIT_FILE_SIZE');
+ if(tooBig)recordSuspicious(req,'oversized_request');
+ if(err&&(err.type==='entity.parse.failed'||err instanceof SyntaxError))
+  return res.status(400).json({error:'Données invalides / Invalid data'});
+ return res.status(tooBig?413:500).json({error:tooBig?'Requête trop volumineuse / Request too large':'Erreur interne / Internal error'});
+});
+app.use((req,res)=>res.status(404).json({error:'Introuvable / Not found'}));
 init().then(()=>app.listen(PORT,()=>console.log(`LIGNE 15000 on ${PORT}, db ${USE_PG?'Postgres':'SQLite'}, email ${process.env.SMTP_HOST?'SMTP':'NOT CONFIGURED'}, storage email-only (dossiers not stored)`))).catch(e=>{console.error(e);process.exit(1);});
