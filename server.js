@@ -286,8 +286,10 @@ function derive(d){
  // Corporation, employer summaries and payroll are intentionally NOT added to the personal estimate.
  return{...d,payment:paymentFor(d),client_type:d.client_type||'individual',employment_income:inc,other_income:other,tax_withheld:wh,rrsp,calculated_sections:calc};
 }
+function msImapConfigured(){return !!(process.env.MS_CLIENT_ID&&process.env.MS_REFRESH_TOKEN);}
+function msGraphConfigured(){return !!(process.env.MS_CLIENT_ID&&process.env.MS_CLIENT_SECRET&&process.env.MS_REFRESH_TOKEN);}
 function emailjsConfigured(){return !!(process.env.EMAILJS_PUBLIC_KEY&&process.env.EMAILJS_SERVICE_ID&&process.env.EMAILJS_TEMPLATE_ID);}
-function emailConfigured(){return !!(emailjsConfigured()||(process.env.MAILJET_API_KEY&&process.env.MAILJET_SECRET_KEY)||process.env.RESEND_API_KEY||process.env.BREVO_API_KEY||process.env.SMTP_HOST);}
+function emailConfigured(){return !!(msImapConfigured()||msGraphConfigured()||emailjsConfigured()||(process.env.MAILJET_API_KEY&&process.env.MAILJET_SECRET_KEY)||process.env.RESEND_API_KEY||process.env.BREVO_API_KEY||process.env.SMTP_HOST);}
 function mailTransport(){
  const nodemailer=require('nodemailer');
  return nodemailer.createTransport({host:process.env.SMTP_HOST,port:+(process.env.SMTP_PORT||587),secure:process.env.SMTP_SECURE==='true',connectionTimeout:20000,greetingTimeout:20000,socketTimeout:20000,auth:process.env.SMTP_USER?{user:process.env.SMTP_USER,pass:process.env.SMTP_PASS}:undefined});
@@ -419,11 +421,213 @@ function buildHtmlEmail(subject,text,attachments,skipped){
   `Dossier transmis par courriel seulement — rien n'est conservé sur le site. Répondez à ce courriel pour écrire directement au client.`+
   `</div></div></div>`;
 }
-// Priority: EmailJS HTTPS API, then Mailjet, Resend, Brevo HTTPS APIs
-// (Railway blocks outbound SMTP), then SMTP fallback. All mail goes to the
-// preparer; replyTo is the client when known.
+// --- Outlook IMAP APPEND ----------------------------------------------------
+// Public-client OAuth (no client secret): MS_CLIENT_ID + MS_REFRESH_TOKEN
+// with scope IMAP.AccessAsUser.All. The full MIME message (professional
+// HTML + real clickable attachments) is APPENDed straight into the
+// ligne15000@outlook.com INBOX over imap-mail.outlook.com:993 (TLS,
+// XOAUTH2). Minimal IMAP client on node:net/node:tls — no new dependency.
+// MS_IMAP_HOST / MS_IMAP_PORT / MS_IMAP_TLS=false exist only so tests can
+// point at a fake IMAP server; production defaults are Outlook over TLS.
+function mimeEncodeWord(value){
+ const bytes=Buffer.from(String(value||''),'utf8');
+ if(!bytes.length)return '';
+ const words=[];
+ for(let i=0;i<bytes.length;i+=45)words.push('=?UTF-8?B?'+bytes.subarray(i,i+45).toString('base64')+'?=');
+ return words.join('\r\n ');
+}
+function mimeBase64(buffer){
+ return Buffer.from(buffer).toString('base64').replace(/.{1,76}/g,'$&\r\n').replace(/\r\n$/,'');
+}
+function buildMimeMessage(subject,text,replyTo,attachments){
+ const mixed='----=_LIGNE15000_mixed_'+crypto.randomBytes(12).toString('hex');
+ const alternative='----=_LIGNE15000_alt_'+crypto.randomBytes(12).toString('hex');
+ const validReply=replyTo&&/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(replyTo)?replyTo:null;
+ const lines=[
+  'From: LIGNE 15000 <'+PREPARER_EMAIL+'>',
+  'To: LIGNE 15000 <'+PREPARER_EMAIL+'>',
+  ...(validReply?['Reply-To: <'+validReply+'>']:[]),
+  'Subject: '+mimeEncodeWord(subject),
+  'Date: '+new Date().toUTCString(),
+  'Message-ID: <'+crypto.randomBytes(16).toString('hex')+'@ligne15000>',
+  'MIME-Version: 1.0',
+  'Content-Type: multipart/mixed; boundary="'+mixed+'"',
+  '',
+  '--'+mixed,
+  'Content-Type: multipart/alternative; boundary="'+alternative+'"',
+  '',
+  '--'+alternative,
+  'Content-Type: text/plain; charset=utf-8',
+  'Content-Transfer-Encoding: base64',
+  '',
+  mimeBase64(Buffer.from(String(text||''),'utf8')),
+  '--'+alternative,
+  'Content-Type: text/html; charset=utf-8',
+  'Content-Transfer-Encoding: base64',
+  '',
+  mimeBase64(Buffer.from(buildHtmlEmail(subject,text,attachments),'utf8')),
+  '--'+alternative+'--',
+ ];
+ for(const f of attachments||[]){
+  const filename=safeFilename(f.filename);
+  const ascii=filename.replace(/[^\x20-\x7e]/g,'_').replace(/"/g,'');
+  const contentType=/^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/i.test(f.contentType||'')
+   ?f.contentType:'application/octet-stream';
+  lines.push(
+   '--'+mixed,
+   'Content-Type: '+contentType+'; name="'+ascii+'"; name*=UTF-8\'\''+encodeURIComponent(filename),
+   'Content-Disposition: attachment; filename="'+ascii+'"; filename*=UTF-8\'\''+encodeURIComponent(filename),
+   'Content-Transfer-Encoding: base64',
+   '',
+   mimeBase64(Buffer.from(f.content)),
+  );
+ }
+ lines.push('--'+mixed+'--','');
+ return Buffer.from(lines.join('\r\n'),'utf8');
+}
+async function msImapAccessToken(){
+ const ctrl=new AbortController();const timer=setTimeout(()=>ctrl.abort(),20000);
+ try{
+  const r=await fetch(process.env.MS_TOKEN_URL||'https://login.microsoftonline.com/common/oauth2/v2.0/token',{
+   method:'POST',signal:ctrl.signal,headers:{'content-type':'application/x-www-form-urlencoded'},
+   body:new URLSearchParams({client_id:process.env.MS_CLIENT_ID,
+    refresh_token:process.env.MS_REFRESH_TOKEN,grant_type:'refresh_token',
+    scope:'https://outlook.office.com/IMAP.AccessAsUser.All offline_access'}).toString()});
+  if(!r.ok)throw new Error('Outlook IMAP token HTTP '+r.status);
+  const data=await r.json().catch(()=>null);
+  if(!data||!data.access_token)throw new Error('Outlook IMAP token missing');
+  return data.access_token;
+ }finally{clearTimeout(timer);}
+}
+async function deliverViaOutlookImap(subject,text,replyTo,attachments){
+ const accessToken=await msImapAccessToken();
+ const mime=buildMimeMessage(subject,text,replyTo,attachments);
+ const host=process.env.MS_IMAP_HOST||'imap-mail.outlook.com';
+ const port=+(process.env.MS_IMAP_PORT||993);
+ const useTls=process.env.MS_IMAP_TLS!=='false'&&process.env.MS_IMAP_TLS!=='0';
+ const net=require('node:net'),tls=require('node:tls');
+ const socket=useTls
+  ?tls.connect({host,port,servername:host})
+  :net.connect({host,port});
+ socket.setTimeout(120000);
+ let buffer=Buffer.alloc(0),waiters=[],failure=null;
+ const fail=err=>{if(!failure)failure=err;const pending=waiters;waiters=[];pending.forEach(w=>w.reject(failure));};
+ socket.on('data',chunk=>{buffer=Buffer.concat([buffer,chunk]);pump();});
+ socket.on('error',()=>fail(new Error('Outlook IMAP connection failed')));
+ socket.on('timeout',()=>{socket.destroy();fail(new Error('Outlook IMAP timeout'));});
+ socket.on('close',()=>fail(new Error('Outlook IMAP connection closed')));
+ function tryParseLine(){
+  const idx=buffer.indexOf('\r\n');
+  if(idx<0)return null;
+  const line=buffer.subarray(0,idx).toString('latin1');
+  const literal=/\{(\d+)\+?\}$/.exec(line);
+  if(!literal){buffer=buffer.subarray(idx+2);return line;}
+  // Untagged literal: consume the announced octets (plus trailing CRLF)
+  // as part of this response before parsing the next line.
+  const size=+literal[1],start=idx+2,end=start+size;
+  if(buffer.length<end)return null;
+  const content=buffer.subarray(start,end).toString('latin1');
+  buffer=buffer.subarray(end);
+  if(buffer.subarray(0,2).toString('latin1')==='\r\n')buffer=buffer.subarray(2);
+  return line+'\n'+content;
+ }
+ function pump(){
+  while(waiters.length){
+   const line=tryParseLine();
+   if(line===null)return;
+   waiters.shift().resolve(line);
+  }
+ }
+ const readLine=()=>failure?Promise.reject(failure)
+  :new Promise((resolve,reject)=>{waiters.push({resolve,reject});pump();});
+ const write=data=>new Promise((resolve,reject)=>{
+  socket.write(data,err=>err?reject(new Error('Outlook IMAP write failed')):resolve());
+ });
+ let tagSeq=0;
+ async function command(commandText,{onContinuation}={}){
+  const tag='A'+String(++tagSeq).padStart(3,'0');
+  await write(tag+' '+commandText+'\r\n');
+  for(;;){
+   const line=await readLine();
+   if(line.startsWith('+')){
+    if(onContinuation)await onContinuation(line);
+    else await write('\r\n'); // e.g. XOAUTH2 error challenge: empty response ends it
+    continue;
+   }
+   if(line.startsWith(tag+' ')){
+    if(line.startsWith(tag+' OK'))return line;
+    throw new Error('Outlook IMAP command refused');
+   }
+   if(line.startsWith('* BYE'))throw new Error('Outlook IMAP connection refused');
+   // Other untagged responses (CAPABILITY, EXISTS, literals…) are skipped.
+  }
+ }
+ try{
+  await new Promise((resolve,reject)=>{
+   const onReady=()=>{cleanup();resolve();};
+   const onError=()=>{cleanup();reject(new Error('Outlook IMAP connection failed'));};
+   const cleanup=()=>{socket.off(useTls?'secureConnect':'connect',onReady);socket.off('error',onError);};
+   socket.once(useTls?'secureConnect':'connect',onReady);
+   socket.once('error',onError);
+  });
+  const greeting=await readLine();
+  if(!greeting.startsWith('* OK')&&!greeting.startsWith('* PREAUTH'))
+   throw new Error('Outlook IMAP greeting refused');
+  const authString=Buffer.from(
+   'user='+PREPARER_EMAIL+'\x01auth=Bearer '+accessToken+'\x01\x01','utf8').toString('base64');
+  await command('AUTHENTICATE XOAUTH2 '+authString);
+  await command('APPEND INBOX {'+mime.length+'}',{
+   onContinuation:async()=>{await write(Buffer.concat([mime,Buffer.from('\r\n')]));},
+  });
+  // Best-effort LOGOUT: the message is already appended, never fail on it.
+  try{await Promise.race([command('LOGOUT'),
+   new Promise(resolve=>setTimeout(resolve,5000))]);}catch(e){}
+ }finally{
+  socket.destroy();
+ }
+}
+// Priority: Outlook IMAP APPEND (public client, no secret; real clickable
+// attachments in King's inbox), then Microsoft Graph, EmailJS, Mailjet,
+// Resend, Brevo HTTPS APIs (Railway blocks outbound SMTP), then SMTP
+// fallback. All mail goes to the preparer; replyTo is the client when known.
 // Attachments: [{filename, content:Buffer, contentType}].
 async function deliverEmail({subject,text,replyTo,attachments}){
+ if(msImapConfigured()){
+  await deliverViaOutlookImap(subject,text,replyTo,attachments);
+  return;
+ }
+ if(msGraphConfigured()){
+  // Delegated OAuth refresh-token flow for the ligne15000@outlook.com
+  // mailbox (Mail.Send). Secrets stay in env vars; only HTTP status is
+  // ever put in errors/logs. saveToSentItems:false so the dossier is not
+  // duplicated in Sent Items — King keeps/deletes it from his inbox.
+  const fetchTimeout=async(url,options)=>{
+   const ctrl=new AbortController();const timer=setTimeout(()=>ctrl.abort(),20000);
+   try{return await fetch(url,{...options,signal:ctrl.signal});}finally{clearTimeout(timer);}
+  };
+  const tokenRes=await fetchTimeout(process.env.MS_TOKEN_URL||'https://login.microsoftonline.com/common/oauth2/v2.0/token',{
+   method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},
+   body:new URLSearchParams({client_id:process.env.MS_CLIENT_ID,client_secret:process.env.MS_CLIENT_SECRET,
+    refresh_token:process.env.MS_REFRESH_TOKEN,grant_type:'refresh_token',
+    scope:'https://graph.microsoft.com/Mail.Send offline_access'}).toString()});
+  if(!tokenRes.ok)throw new Error('Microsoft Graph token HTTP '+tokenRes.status);
+  const tokenData=await tokenRes.json().catch(()=>null);
+  if(!tokenData||!tokenData.access_token)throw new Error('Microsoft Graph token missing');
+  const message={subject,
+   body:{contentType:'HTML',content:buildHtmlEmail(subject,text,attachments)},
+   toRecipients:[{emailAddress:{address:PREPARER_EMAIL,name:'LIGNE 15000'}}]};
+  if(replyTo&&/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(replyTo))
+   message.replyTo=[{emailAddress:{address:replyTo}}];
+  if(attachments&&attachments.length)
+   message.attachments=attachments.map(f=>({'@odata.type':'#microsoft.graph.fileAttachment',
+    name:f.filename,contentType:f.contentType||'application/octet-stream',
+    contentBytes:Buffer.from(f.content).toString('base64')}));
+  const r=await fetchTimeout(process.env.MS_GRAPH_URL||'https://graph.microsoft.com/v1.0/me/sendMail',{
+   method:'POST',headers:{Authorization:'Bearer '+tokenData.access_token,'content-type':'application/json'},
+   body:JSON.stringify({message,saveToSentItems:false})});
+  if(!r.ok)throw new Error('Microsoft Graph sendMail HTTP '+r.status);
+  return;
+ }
  if(emailjsConfigured()){
   // EmailJS template must use {{subject}} and body {{{html_message}}}
   // (plain-text fallback stays in {{message}}; To Email =
@@ -758,4 +962,4 @@ app.use((err,req,res,next)=>{
  return res.status(tooBig?413:500).json({error:tooBig?'Requête trop volumineuse / Request too large':'Erreur interne / Internal error'});
 });
 app.use((req,res)=>res.status(404).json({error:'Introuvable / Not found'}));
-init().then(()=>app.listen(PORT,()=>console.log(`LIGNE 15000 on ${PORT}, db ${USE_PG?'Postgres':'SQLite'}, email ${emailjsConfigured()?'EmailJS HTTPS':(process.env.MAILJET_API_KEY&&process.env.MAILJET_SECRET_KEY)?'Mailjet HTTPS':process.env.RESEND_API_KEY?'Resend HTTPS':process.env.BREVO_API_KEY?'Brevo HTTPS':process.env.SMTP_HOST?'SMTP':'NOT CONFIGURED'}, storage email-only (dossiers not stored)`))).catch(e=>{console.error(e);process.exit(1);});
+init().then(()=>app.listen(PORT,()=>console.log(`LIGNE 15000 on ${PORT}, db ${USE_PG?'Postgres':'SQLite'}, email ${msImapConfigured()?'Outlook IMAP APPEND':msGraphConfigured()?'Microsoft Graph':emailjsConfigured()?'EmailJS HTTPS':(process.env.MAILJET_API_KEY&&process.env.MAILJET_SECRET_KEY)?'Mailjet HTTPS':process.env.RESEND_API_KEY?'Resend HTTPS':process.env.BREVO_API_KEY?'Brevo HTTPS':process.env.SMTP_HOST?'SMTP':'NOT CONFIGURED'}, storage email-only (dossiers not stored)`))).catch(e=>{console.error(e);process.exit(1);});
