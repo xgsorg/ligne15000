@@ -43,11 +43,11 @@ Parcours client en 4 étapes : infos → feuillets à remplir → documents → 
   joints au courriel envoyé au préparateur. **Jamais stockés sur le site.**
 - Case autonome « Envoyer un document » (`#document-send`, endpoint `POST /api/document-send`) : le client
   envoie photo/PDF/Excel/CSV/Word oublié ou supplémentaire directement à ligne15000@outlook.com,
-  nom/courriel/note optionnels, aucun service ni paiement requis. Courriel SMTP avec pièces jointes
+  nom/courriel/note optionnels, aucun service ni paiement requis. Courriel avec pièces jointes
   uniquement; jamais stocké sur le site, aucun bouton mailto de secours.
-- Envoi au préparateur : courriel SMTP uniquement, à ligne15000@outlook.com, avec résumé, feuillets,
+- Envoi au préparateur : courriel uniquement (Brevo HTTPS en priorité, SMTP en secours), à ligne15000@outlook.com, avec résumé, feuillets,
   estimation et documents en pièces jointes. **Aucun dossier ni document n'est enregistré dans la base
-  du site** (protection contre le vol de données). Si SMTP n'est pas configuré ou si l'envoi échoue,
+  du site** (protection contre le vol de données). Si aucun envoi courriel n'est configuré ou si l'envoi échoue,
   le serveur répond une erreur (502) demandant de réessayer ou de contacter ligne15000@outlook.com —
   rien n'est conservé comme solution de secours et aucun mailto contenant le NAS n'est généré.
   Le préparateur conserve le dossier dans son courriel pendant le traitement, puis le supprime
@@ -114,9 +114,12 @@ Parcours client en 4 étapes : infos → feuillets à remplir → documents → 
   (tables créées vides puis purgées au démarrage).
 - `PREPARER_EMAIL` : adresse de réception affichée (ligne15000@outlook.com, même adresse que le
   paiement Interac). Les dossiers sont envoyés à ligne15000@outlook.com uniquement.
-- `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `SMTP_SECURE` : envoi courriel,
-  **obligatoire**. Sans SMTP ou en cas d'échec d'envoi : erreur 502 au client (réessayer/contacter),
-  rien n'est conservé sur le site.
+- `BREVO_API_KEY` : envoi courriel par l'API HTTPS Brevo, **prioritaire** (Railway bloque le SMTP
+  sortant). Expéditeur et destinataire : ligne15000@outlook.com, `replyTo` = client, pièces
+  jointes en base64, délai max 20 s. `BREVO_API_URL` (optionnel) surcharge l'endpoint (tests).
+- `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `SMTP_SECURE` : envoi
+  courriel SMTP, **secours seulement** si `BREVO_API_KEY` est absent. Sans Brevo ni SMTP, ou en
+  cas d'échec d'envoi : erreur 502 au client (réessayer/contacter), rien n'est conservé sur le site.
 - `SITE_ANNOUNCEMENT` : texte de la bulle promotion/info (bouton 📣 bas-gauche); vide = texte par défaut FR/EN.
 - `ADMIN_PASSWORD` : mot de passe admin pour le compteur de visites et les réponses au clavardage
   (`/admin-chat.html`); sert aussi à signer (HMAC) le jeton du lien de réponse envoyé par courriel
@@ -128,5 +131,5 @@ Parcours client en 4 étapes : infos → feuillets à remplir → documents → 
 ## Lancer
 ```bash
 npm install
-SMTP_HOST=... SMTP_USER=... SMTP_PASS=... npm start
+BREVO_API_KEY=... npm start
 ```

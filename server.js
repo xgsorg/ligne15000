@@ -77,9 +77,9 @@ async function alertSecurity(type,count){
  const now=Date.now();
  if(now-lastSecurityAlertAt<60*60*1000)return;
  lastSecurityAlertAt=now;
- if(!process.env.SMTP_HOST)return;
+ if(!emailConfigured())return;
  try{
-  await mailTransport().sendMail({from:process.env.SMTP_FROM||process.env.SMTP_USER||PREPARER_EMAIL,to:PREPARER_EMAIL,
+  await deliverEmail({
    subject:'LIGNE 15000 — Alerte sécurité / Security alert',
    text:['Activité suspecte détectée sur le site LIGNE 15000 et bloquée temporairement.',
    `Type d'événement : ${type}`,`Nombre d'événements suspects (10 dernières minutes) : ${count}`,
@@ -262,8 +262,8 @@ const uploadDocs=(req,res,next)=>{
  });
 };
 
-app.get('/api/health',(req,res)=>res.json({ok:true,name:'LIGNE 15000',db:USE_PG?'postgres':'sqlite',persistent:false,storage:'email_only',dossiers_stored:false,announcement:process.env.SITE_ANNOUNCEMENT||'',chat:true,netfile:false,email_configured:!!process.env.SMTP_HOST,note:'NETFILE/EFILE requires CRA certification'}));
-app.get('/api/config',(req,res)=>res.json({announcement:process.env.SITE_ANNOUNCEMENT||'',preparer_email:PREPARER_EMAIL,email_configured:!!process.env.SMTP_HOST,storage:'email_only',dossiers_stored:false,services:SERVICES,payment:{method:'Interac e-Transfer',email:'ligne15000@outlook.com',autodeposit:true}}));
+app.get('/api/health',(req,res)=>res.json({ok:true,name:'LIGNE 15000',db:USE_PG?'postgres':'sqlite',persistent:false,storage:'email_only',dossiers_stored:false,announcement:process.env.SITE_ANNOUNCEMENT||'',chat:true,netfile:false,email_configured:emailConfigured(),note:'NETFILE/EFILE requires CRA certification'}));
+app.get('/api/config',(req,res)=>res.json({announcement:process.env.SITE_ANNOUNCEMENT||'',preparer_email:PREPARER_EMAIL,email_configured:emailConfigured(),storage:'email_only',dossiers_stored:false,services:SERVICES,payment:{method:'Interac e-Transfer',email:'ligne15000@outlook.com',autodeposit:true}}));
 app.post('/api/estimate',rateLimit('estimate',60,10*60*1000),(req,res)=>res.json(estimate(req.body||{})));
 function derive(d){
  const s=d.slips||{};let inc=+d.employment_income||0,other=+d.other_income||0,wh=+d.tax_withheld||0,rrsp=+d.rrsp||0;
@@ -286,18 +286,40 @@ function derive(d){
  // Corporation, employer summaries and payroll are intentionally NOT added to the personal estimate.
  return{...d,payment:paymentFor(d),client_type:d.client_type||'individual',employment_income:inc,other_income:other,tax_withheld:wh,rrsp,calculated_sections:calc};
 }
+function emailConfigured(){return !!(process.env.BREVO_API_KEY||process.env.SMTP_HOST);}
 function mailTransport(){
  const nodemailer=require('nodemailer');
- return nodemailer.createTransport({host:process.env.SMTP_HOST,port:+(process.env.SMTP_PORT||587),secure:process.env.SMTP_SECURE==='true',auth:process.env.SMTP_USER?{user:process.env.SMTP_USER,pass:process.env.SMTP_PASS}:undefined});
+ return nodemailer.createTransport({host:process.env.SMTP_HOST,port:+(process.env.SMTP_PORT||587),secure:process.env.SMTP_SECURE==='true',connectionTimeout:20000,greetingTimeout:20000,socketTimeout:20000,auth:process.env.SMTP_USER?{user:process.env.SMTP_USER,pass:process.env.SMTP_PASS}:undefined});
+}
+// Primary: Brevo HTTPS API (Railway blocks outbound SMTP). SMTP is fallback
+// only when no Brevo key is set. All mail goes to the preparer; replyTo is
+// the client when known. Attachments: [{filename, content:Buffer}].
+async function deliverEmail({subject,text,replyTo,attachments}){
+ if(process.env.BREVO_API_KEY){
+  const payload={sender:{email:PREPARER_EMAIL,name:'LIGNE 15000'},to:[{email:PREPARER_EMAIL}],subject,textContent:text};
+  if(replyTo&&/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(replyTo))payload.replyTo={email:replyTo};
+  if(attachments&&attachments.length)payload.attachment=attachments.map(f=>({name:f.filename,content:Buffer.from(f.content).toString('base64')}));
+  const ctrl=new AbortController();const timer=setTimeout(()=>ctrl.abort(),20000);
+  try{
+   const r=await fetch(process.env.BREVO_API_URL||'https://api.brevo.com/v3/smtp/email',{method:'POST',signal:ctrl.signal,
+    headers:{'api-key':process.env.BREVO_API_KEY,'content-type':'application/json',accept:'application/json'},
+    body:JSON.stringify(payload)});
+   if(!r.ok)throw new Error('Brevo HTTP '+r.status);
+  }finally{clearTimeout(timer);}
+  return;
+ }
+ if(!process.env.SMTP_HOST)throw new Error('email_not_configured');
+ await mailTransport().sendMail({from:process.env.SMTP_FROM||process.env.SMTP_USER||PREPARER_EMAIL,to:PREPARER_EMAIL,
+  replyTo:replyTo||undefined,subject,text,
+  attachments:(attachments||[]).map(f=>({filename:f.filename,content:f.content,contentType:f.contentType}))});
 }
 async function sendEmail(d,est,files){
- if(!process.env.SMTP_HOST)return{emailed:false,reason:'smtp_not_configured'};
+ if(!emailConfigured())return{emailed:false,reason:'email_not_configured'};
  try{
-  const t=mailTransport();
   const lines=[`Nouvelle demande LIGNE 15000`,`Nom: ${d.name}`,`Courriel: ${d.email}`,`Téléphone: ${d.phone||''}`,`NAS complet: ${formatSin(d.sin)}`,`Date de naissance: ${d.date_of_birth||''}`,`Adresse complète inscrite à votre dossier gouvernemental: ${d.full_address||[d.address,d.city,d.province,d.postal_code].filter(Boolean).join(', ')}`,`Province: ${d.province||''}`,`Année: ${d.tax_year||''}`,`Type de client: ${d.client_type||''}`,`Service choisi: ${d.payment.service_fr} / ${d.payment.service_en}`,`Option sommaires/paie: ${d.payment.summaries_payroll_option_fr?d.payment.summaries_payroll_option_fr+' — '+d.payment.summaries_payroll_employees_fr+' — '+d.payment.price_before_taxes.toFixed(2)+' $ + taxes = '+d.payment.starting_price.toFixed(2)+' $ taxes incluses':'(sans objet)'}`,`Prix de départ taxes incluses: ${d.payment.starting_total_taxes_included.toFixed(2)+' $ taxes incluses'}`,`Service supplémentaire accompagnement comptes gouvernementaux (Mon dossier, Mon dossier entreprise, etc.): ${d.payment.gov_account_help?'Oui — '+(d.payment.gov_account_help_addon?d.payment.gov_account_help_addon.toFixed(2)+' $ taxes incluses en supplément':'inclus comme service principal (68.98 $ taxes incluses)'):'Non'}`,`${d.payment.gov_account_help?`Comptes gouvernementaux — NAS complet: ${formatSin(d.gov_sin)} | Date de naissance: ${d.gov_date_of_birth||''} | Adresse complète inscrite à votre dossier gouvernemental: ${d.gov_full_address||''}`:'Comptes gouvernementaux — NAS/date de naissance/adresse: (service non choisi)'}`,`Montant supplémentaire exact (taxes incluses, tel qu'inscrit): ${d.payment.custom_amount?d.payment.custom_amount.toFixed(2)+' $':'(aucun)'}${d.payment.custom_amount_reason?' — Raison: '+d.payment.custom_amount_reason:''}${d.payment.custom_amount_year?' — Année concernée: '+d.payment.custom_amount_year:''}`,`Total final taxes incluses: ${d.payment.final_total_taxes_included.toFixed(2)+' $ taxes incluses'}`,`Montant exact à envoyer par Interac: ${d.payment.amount_to_send_interac.toFixed(2)+' $ taxes incluses'}`,`Paiement: Interac à ${d.payment.interac_email} (dépôt automatique), note = nom complet + service + raison/année du montant supplémentaire`,`Règle: ${d.payment.rule}`,'','Feuillets et sections entreprise/corporation/sommaires:',JSON.stringify(d.calculated_sections||{},null,2),'','Feuillets remplis:',JSON.stringify(d.slips||{},null,2),'','Estimation:',JSON.stringify(est,null,2),'',`Notes: ${d.notes||''}`,`Documents joints: ${files.length}`];
-  await t.sendMail({from:process.env.SMTP_FROM||process.env.SMTP_USER||PREPARER_EMAIL,to:PREPARER_EMAIL,replyTo:d.email,subject:`LIGNE 15000 — ${d.name} (${d.payment.service_fr}, ${d.tax_year||''})`,text:lines.join('\n'),attachments:files.map(f=>({filename:f.originalname,content:f.buffer,contentType:f.mimetype}))});
+  await deliverEmail({replyTo:d.email,subject:`LIGNE 15000 — ${d.name} (${d.payment.service_fr}, ${d.tax_year||''})`,text:lines.join('\n'),attachments:files.map(f=>({filename:f.originalname,content:f.buffer,contentType:f.mimetype}))});
   return{emailed:true};
- }catch(e){console.error('email',e.message);return{emailed:false,reason:'smtp_error'};}
+ }catch(e){console.error('email',e.message);return{emailed:false,reason:'email_error'};}
 }
 // If email delivery fails, nothing is stored as a fallback: the client must retry.
 const EMAIL_FAIL={error:'L\'envoi par courriel a échoué et votre dossier n\'a pas été enregistré sur le site. Réessayez dans quelques minutes ou contactez ligne15000@outlook.com. / Email delivery failed and your file was not stored on this site. Please try again in a few minutes or contact ligne15000@outlook.com.'};
@@ -321,13 +343,12 @@ app.post('/api/submissions',rateLimit('submission',10,15*60*1000),uploadDocs,asy
 });
 
 async function sendDocumentEmail(d,files){
- if(!process.env.SMTP_HOST)return{emailed:false,reason:'smtp_not_configured'};
+ if(!emailConfigured())return{emailed:false,reason:'email_not_configured'};
  try{
-  const t=mailTransport();
   const lines=[`Document(s) supplémentaire(s) — LIGNE 15000 (envoi direct, aucun service/paiement)`,`Nom: ${d.name||'(non indiqué)'}`,`Courriel: ${d.email||'(non indiqué)'}`,`Note: ${d.note||'(aucune)'}`,`Documents joints: ${files.length}`];
-  await t.sendMail({from:process.env.SMTP_FROM||process.env.SMTP_USER||PREPARER_EMAIL,to:PREPARER_EMAIL,replyTo:d.email||undefined,subject:`LIGNE 15000 — Document supplémentaire${d.name?' — '+d.name:''}`,text:lines.join('\n'),attachments:files.map(f=>({filename:f.originalname,content:f.buffer,contentType:f.mimetype}))});
+  await deliverEmail({replyTo:d.email||undefined,subject:`LIGNE 15000 — Document supplémentaire${d.name?' — '+d.name:''}`,text:lines.join('\n'),attachments:files.map(f=>({filename:f.originalname,content:f.buffer,contentType:f.mimetype}))});
   return{emailed:true};
- }catch(e){console.error('email',e.message);return{emailed:false,reason:'smtp_error'};}
+ }catch(e){console.error('email',e.message);return{emailed:false,reason:'email_error'};}
 }
 // Standalone document send: forgotten / extra documents, no service or payment required.
 app.post('/api/document-send',rateLimit('document-send',10,15*60*1000),uploadDocs,async(req,res)=>{
@@ -376,7 +397,7 @@ function verifyAdminToken(token){
 // At most one notification email per conversation per 15 minutes. The preview
 // is the already-masked message (SIN-like numbers replaced with ***).
 async function notifyChat(c,safeMessage,isNew){
- if(!process.env.SMTP_HOST||!process.env.ADMIN_PASSWORD)return false;
+ if(!emailConfigured()||!process.env.ADMIN_PASSWORD)return false;
  const now=Date.now();
  if(c.lastNotifiedAt&&now-c.lastNotifiedAt<CHAT_NOTIFY_INTERVAL)return false;
  const previous=c.lastNotifiedAt||0;
@@ -390,7 +411,7 @@ async function notifyChat(c,safeMessage,isNew){
    link,'',
    'Attention : la conversation est en mémoire seulement et expire 2 heures après le dernier message — le lien fonctionne tant que la conversation est vivante (le lien lui-même est valide 7 jours).'
   ];
-  await mailTransport().sendMail({from:process.env.SMTP_FROM||process.env.SMTP_USER||PREPARER_EMAIL,to:PREPARER_EMAIL,subject:'LIGNE 15000 — Nouveau clavardage',text:lines.join('\n')});
+  await deliverEmail({subject:'LIGNE 15000 — Nouveau clavardage',text:lines.join('\n')});
   return true;
  }catch(e){console.error('chat notify',e.message);c.lastNotifiedAt=previous;return false;}
 }
@@ -544,4 +565,4 @@ app.use((err,req,res,next)=>{
  return res.status(tooBig?413:500).json({error:tooBig?'Requête trop volumineuse / Request too large':'Erreur interne / Internal error'});
 });
 app.use((req,res)=>res.status(404).json({error:'Introuvable / Not found'}));
-init().then(()=>app.listen(PORT,()=>console.log(`LIGNE 15000 on ${PORT}, db ${USE_PG?'Postgres':'SQLite'}, email ${process.env.SMTP_HOST?'SMTP':'NOT CONFIGURED'}, storage email-only (dossiers not stored)`))).catch(e=>{console.error(e);process.exit(1);});
+init().then(()=>app.listen(PORT,()=>console.log(`LIGNE 15000 on ${PORT}, db ${USE_PG?'Postgres':'SQLite'}, email ${process.env.BREVO_API_KEY?'Brevo HTTPS':process.env.SMTP_HOST?'SMTP':'NOT CONFIGURED'}, storage email-only (dossiers not stored)`))).catch(e=>{console.error(e);process.exit(1);});
