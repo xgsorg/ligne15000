@@ -4,6 +4,28 @@ Site professionnel de préparation d'impôts (fédéral + Québec), français pa
 Parcours client en 4 étapes : infos → feuillets à remplir → documents → envoi.
 
 ## Fonctionnalités
+- Tarifs bilingues FR/EN avec services inclus : particulier dès 109,23 $, couple dès 172,46 $, étudiant dès 86,23 $,
+  travailleur autonome dès 212,70 $, locatif +103,48 $/immeuble, corporation inactive dès 281,69 $,
+  corporation active dès 914,05 $, TPS/TVQ dès 114,98 $; sommaires/paie en 3 options dans une même boîte :
+  Base 295 $ + taxes = 339,18 $ (1-5 employés, sommaire T4+RL-1, feuillets), Élevé 595 $ + taxes = 684,10 $
+  (6-20 employés, T4/T4A/RL-1, sommaires, DAS), Complexe 995 $ + taxes = 1 144,00 $ (21+ employés /
+  corrections, paie complète, CNESST, FSS); taxes incluses (TPS 5 % + TVQ 9,975 % = 14,975 %).
+- Le client choisit son service (et le nombre d’immeubles locatifs) dans le formulaire; le choix, le prix de
+  départ et la règle de paiement sont inclus au courriel envoyé au préparateur (rien n'est conservé sur le site).
+- Montant exact supplémentaire optionnel : le client peut inscrire le montant exact à envoyer en plus
+  (services de plus, autre année passée/future) avec raison + année concernée; ajouté tel quel au total
+  taxes incluses (`custom_amount`, `final_total_taxes_included`, `amount_to_send_interac`), visible au
+  récapitulatif et courriel. Raison obligatoire si montant > 0 (max 100 000 $).
+- Service supplémentaire en ligne : accompagnement ouverture de comptes gouvernementaux (Mon dossier,
+  Mon dossier entreprise, etc.) 60 $ + taxes = 68,98 $ taxes incluses; carte de prix + case à cocher
+  (`gov_account_help`) ajoutée au total Interac, visible au courriel. Le client saisit ses mots de passe lui-même.
+- Paiement Interac à ligne15000@outlook.com (dépôt automatique), note = nom complet + service. Le paiement
+  doit accompagner les documents; le travail commence le jour de sa réception et seuls les services payés
+  sont effectués. Confirmation obligatoire de cette règle avant l’envoi.
+  **Action requise (King) :** activer le dépôt automatique Interac pour ligne15000@outlook.com auprès de sa
+  banque avant de recevoir des paiements clients — sans cela, les virements demanderont une question de
+  sécurité et ne seront pas déposés automatiquement. Le courriel de réception des demandes est le même :
+  ligne15000@outlook.com.
 - Type de client : particulier, entreprise individuelle, corporation, employeur (paie/sommaires) ou mixte.
 - Feuillets à remplir (particulier) : T4, RL-1, T4A, RL-31, T5/RL-3 (intérêts et dividendes),
   frais de garde (RL-24), frais médicaux, scolarité (T2202/RL-8), REER.
@@ -16,14 +38,34 @@ Parcours client en 4 étapes : infos → feuillets à remplir → documents → 
   source (masse salariale, remises fédérales et Québec, soldes à remettre).
 - Location T776 et gains en capital (PBR, produit de disposition, frais; 50 % imposable dans l'estimation).
 - Totaux calculés côté serveur (`calculated_sections`) : net T2125/T776/T2, TPS/TVQ nette,
-  soldes des sommaires T4/RL-1, remises de paie — inclus dans le courriel et l'admin.
+  soldes des sommaires T4/RL-1, remises de paie — inclus dans le courriel.
 - Téléversement de documents : photo (caméra/bibliothèque), PDF, Excel, CSV ou Word, 20 fichiers, 10 Mo chacun,
-  stockés en base de données (survivent aux redéploiements si Postgres externe).
-- Envoi au préparateur : courriel SMTP avec résumé, feuillets, estimation et documents en pièces jointes.
-  Sans SMTP, la demande est enregistrée (admin) et le client voit un bouton courriel (mailto) de secours.
+  joints au courriel envoyé au préparateur. **Jamais stockés sur le site.**
+- Case autonome « Envoyer un document » (`#document-send`, endpoint `POST /api/document-send`) : le client
+  envoie photo/PDF/Excel/CSV/Word oublié ou supplémentaire directement à ligne15000@outlook.com,
+  nom/courriel/note optionnels, aucun service ni paiement requis. Courriel SMTP avec pièces jointes
+  uniquement; jamais stocké sur le site, aucun bouton mailto de secours.
+- Envoi au préparateur : courriel SMTP uniquement, à ligne15000@outlook.com, avec résumé, feuillets,
+  estimation et documents en pièces jointes. **Aucun dossier ni document n'est enregistré dans la base
+  du site** (protection contre le vol de données). Si SMTP n'est pas configuré ou si l'envoi échoue,
+  le serveur répond une erreur (502) demandant de réessayer ou de contacter ligne15000@outlook.com —
+  rien n'est conservé comme solution de secours et aucun mailto contenant le NAS n'est généré.
+  Le préparateur conserve le dossier dans son courriel pendant le traitement, puis le supprime
+  une fois le dossier du client terminé.
+- Au démarrage, le serveur vide les tables `documents` et `submissions` (purge des dossiers
+  éventuellement enregistrés par une ancienne version); les tables restent ensuite vides.
 - Estimation 2025 fédéral + Québec (voir avertissement ci-dessous).
-- Admin `/admin.html` : demandes, feuillets, téléchargement des documents, exports JSON/CSV.
-- NAS jamais stocké en complet (3 derniers chiffres seulement si fourni).
+- Admin `/admin.html` : simple avis — aucun dossier n'est conservé sur le site; tout arrive par courriel à ligne15000@outlook.com.
+- Soumission principale : NAS complet (9 chiffres), date de naissance et adresse complète inscrite à votre dossier gouvernemental
+  (rue, ville, province, code postal) obligatoires, validation FR/EN côté client et serveur.
+  Le NAS complet est transmis au préparateur par courriel uniquement; il n'est jamais
+  enregistré dans la base du site.
+  La case « Envoyer un document » seulement reste optionnelle, sans NAS/date de naissance/adresse.
+- Case accompagnement comptes gouvernementaux : NAS complet, date de naissance et adresse complète inscrite à votre dossier gouvernemental
+  aussi demandés **dans cette case** (`gov_sin`, `gov_date_of_birth`, `gov_full_address`), obligatoires
+  si le service est coché ou choisi comme service principal (validation client + serveur, préremplis
+  depuis les champs principaux s'ils sont déjà remplis). NAS complet au courriel uniquement,
+  jamais enregistré sur le site.
 
 ## Important — conformité
 - Ce site n'est **pas certifié par l'ARC**. NETFILE/EFILE exige une certification ARC et un logiciel homologué.
@@ -32,15 +74,19 @@ Parcours client en 4 étapes : infos → feuillets à remplir → documents → 
 - Estimation seulement : paliers 2025, montants personnels de base, RRQ/AE/RQAP approximatifs.
 
 ## Variables d'environnement
-- `DATABASE_URL` : Postgres externe séparé pour les données fiscales (ex. Neon). Sans : SQLite local `data/`.
-- `ADMIN_PASSWORD` : protège `/admin.html` et les exports (choisi par le préparateur, jamais dans le chat).
-- `PREPARER_EMAIL` : courriel de réception du préparateur.
-- `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `SMTP_SECURE` : envoi courriel.
-  Sans SMTP : admin + bouton mailto de secours côté client.
+- `DATABASE_URL` : **héritage seulement.** Garder cette variable au premier déploiement de la version
+  courriel-seulement pour que le démarrage purge les dossiers enregistrés par l'ancienne version
+  dans Postgres/Neon. Les nouveaux dossiers n'y sont jamais insérés. Sans : SQLite local `data/`
+  (tables créées vides puis purgées au démarrage).
+- `PREPARER_EMAIL` : adresse de réception affichée (ligne15000@outlook.com, même adresse que le
+  paiement Interac). Les dossiers sont envoyés à ligne15000@outlook.com uniquement.
+- `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `SMTP_SECURE` : envoi courriel,
+  **obligatoire**. Sans SMTP ou en cas d'échec d'envoi : erreur 502 au client (réessayer/contacter),
+  rien n'est conservé sur le site.
 - `PORT` : port HTTP.
 
 ## Lancer
 ```bash
 npm install
-ADMIN_PASSWORD=... PREPARER_EMAIL=... npm start
+SMTP_HOST=... SMTP_USER=... SMTP_PASS=... npm start
 ```
