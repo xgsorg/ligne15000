@@ -86,7 +86,14 @@ details{margin-top:8px}summary{cursor:pointer;color:#1256a0;font-weight:600}pre{
 .summary-option ul{padding-left:19px;color:#475569;line-height:1.45;flex:1}
 .summary-option li{margin:6px 0}
 
-.announcement{background:#0b2a5b;color:#fff;text-align:center;padding:12px 18px;font-weight:700;line-height:1.45}
+.promo-wrap{position:fixed;left:18px;bottom:18px;z-index:999;font-family:inherit}
+.promo-fab{width:60px;height:60px;border-radius:50%;border:none;background:#0b2a5b;color:#fff;font-size:28px;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+.promo-fab:hover{background:#123a7a}
+.promo-bubble{position:absolute;left:0;bottom:72px;width:min(320px,calc(100vw - 36px));background:#fff;border:1.5px solid #dbe4f0;border-radius:18px;box-shadow:0 18px 50px rgba(11,42,91,.28);padding:16px;color:#1e293b;line-height:1.5}
+.promo-bubble[hidden],.chat-panel[hidden]{display:none}
+.promo-head{display:flex;justify-content:space-between;align-items:center;color:#0b2a5b;font-size:17px;margin-bottom:6px}
+.promo-close{background:none;border:none;font-size:24px;cursor:pointer;color:#64748b;line-height:1;padding:0}
+.promo-text{margin:0}
 .chat-wrap{position:fixed;right:18px;bottom:18px;z-index:999;font-family:inherit}
 .chat-fab{width:60px;height:60px;border-radius:50%;border:none;background:#0e9f6e;color:#fff;font-size:28px;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,.25)}
 .chat-fab:hover{background:#067a52}

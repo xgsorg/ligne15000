@@ -1,9 +1,22 @@
 'use strict';
-// Announcement banner (SITE_ANNOUNCEMENT env, empty = hidden) + live chat widget.
+// Promotion/info bubble: round floating button bottom-left (SITE_ANNOUNCEMENT env overrides default text) + live chat widget bottom-right.
 (function(){
- fetch('/api/config').then(r=>r.json()).then(c=>{
-  if(c.announcement){const b=document.getElementById('announcement');if(b){b.textContent='📣 '+c.announcement;b.hidden=false;}}
- }).catch(()=>{});
+ const PROMO={fr:'Saison des impôts ouverte — envoyez vos documents en quelques clics, paiement Interac, travail dès réception du paiement.',
+ en:'Tax season is open — send your documents in a few clicks, pay by Interac e-Transfer, work starts as soon as payment is received.'};
+ let announcement='';
+ const promo=document.createElement('div');promo.className='promo-wrap';
+ promo.innerHTML=`<div class="promo-bubble" hidden>
+  <div class="promo-head"><b>📣 LIGNE 15000</b><button type="button" class="promo-close" aria-label="Fermer / Close">×</button></div>
+  <p class="promo-text"></p>
+ </div><button type="button" class="promo-fab" aria-label="Information / Promotion" aria-expanded="false">📣</button>`;
+ document.body.appendChild(promo);
+ const promoBubble=promo.querySelector('.promo-bubble'),promoFab=promo.querySelector('.promo-fab');
+ function promoText(){promo.querySelector('.promo-text').textContent=announcement||PROMO[document.documentElement.lang==='en'?'en':'fr'];}
+ promoText();
+ fetch('/api/config').then(r=>r.json()).then(c=>{if(c.announcement){announcement=c.announcement;promoText();}}).catch(()=>{});
+ promoFab.onclick=()=>{promoBubble.hidden=!promoBubble.hidden;promoFab.setAttribute('aria-expanded',String(!promoBubble.hidden));if(!promoBubble.hidden)promoText();};
+ promo.querySelector('.promo-close').onclick=()=>{promoBubble.hidden=true;promoFab.setAttribute('aria-expanded','false');};
+ ['frBtn','enBtn'].forEach(id=>{const b=document.getElementById(id);if(b)b.addEventListener('click',()=>setTimeout(promoText,0));});
  const T={fr:{title:'💬 LIGNE 15000',sub:'Questions sur nos services, prix ou documents ?',warn:'⚠️ Ne mettez jamais votre NAS dans ce clavardage.',ph:'Écrivez votre question…',send:'Envoyer',hello:'Bonjour ! Posez-moi vos questions sur nos services, prix, documents ou le paiement Interac.',expired:'Conversation expirée. Écrivez un nouveau message.'},
  en:{title:'💬 LIGNE 15000',sub:'Questions about our services, prices or documents?',warn:'⚠️ Never put your SIN in this chat.',ph:'Type your question…',send:'Send',hello:'Hello! Ask me about our services, prices, documents or Interac payment.',expired:'Conversation expired. Type a new message.'}};
  const lang=()=>document.documentElement.lang==='en'?'en':'fr';
