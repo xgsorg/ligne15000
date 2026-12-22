@@ -286,15 +286,67 @@ function derive(d){
  // Corporation, employer summaries and payroll are intentionally NOT added to the personal estimate.
  return{...d,payment:paymentFor(d),client_type:d.client_type||'individual',employment_income:inc,other_income:other,tax_withheld:wh,rrsp,calculated_sections:calc};
 }
-function emailConfigured(){return !!(process.env.RESEND_API_KEY||process.env.BREVO_API_KEY||process.env.SMTP_HOST);}
+function emailjsConfigured(){return !!(process.env.EMAILJS_PUBLIC_KEY&&process.env.EMAILJS_SERVICE_ID&&process.env.EMAILJS_TEMPLATE_ID);}
+function emailConfigured(){return !!(emailjsConfigured()||(process.env.MAILJET_API_KEY&&process.env.MAILJET_SECRET_KEY)||process.env.RESEND_API_KEY||process.env.BREVO_API_KEY||process.env.SMTP_HOST);}
 function mailTransport(){
  const nodemailer=require('nodemailer');
  return nodemailer.createTransport({host:process.env.SMTP_HOST,port:+(process.env.SMTP_PORT||587),secure:process.env.SMTP_SECURE==='true',connectionTimeout:20000,greetingTimeout:20000,socketTimeout:20000,auth:process.env.SMTP_USER?{user:process.env.SMTP_USER,pass:process.env.SMTP_PASS}:undefined});
 }
-// Priority: Resend HTTPS API, then Brevo HTTPS API (Railway blocks outbound
-// SMTP), then SMTP fallback. All mail goes to the preparer; replyTo is the
-// client when known. Attachments: [{filename, content:Buffer}].
+// Priority: EmailJS HTTPS API, then Mailjet, Resend, Brevo HTTPS APIs
+// (Railway blocks outbound SMTP), then SMTP fallback. All mail goes to the
+// preparer; replyTo is the client when known.
+// Attachments: [{filename, content:Buffer, contentType}].
 async function deliverEmail({subject,text,replyTo,attachments}){
+ if(emailjsConfigured()){
+  // EmailJS template must use {{subject}} / {{message}} (and To Email =
+  // ligne15000@outlook.com, Reply-To = {{email}}). Attachments: EmailJS
+  // attaches template variables configured as "Attachment" in the template
+  // (e.g. {{my_file}}, {{my_file_2}}, ...) when the value is a base64 data
+  // URI. Free-plan attachment limit is ~500 KB/file, so larger files are
+  // listed by name in the message instead of failing the whole send.
+  const maxBytes=+(process.env.EMAILJS_MAX_ATTACHMENT_BYTES||500*1024);
+  const files=attachments||[];
+  const included=[],skipped=[];
+  for(const f of files){(Buffer.from(f.content).length<=maxBytes?included:skipped).push(f);}
+  let message=subject+'\n\n'+text;
+  if(files.length)message+='\n\nPièces jointes / Attachments: '+files.map(f=>f.filename).join(', ');
+  if(skipped.length)message+='\nATTENTION: fichier(s) trop gros pour EmailJS, non joint(s) — demander au client de les renvoyer: '+skipped.map(f=>f.filename).join(', ');
+  const validReply=replyTo&&/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(replyTo)?replyTo:undefined;
+  const params={name:'LIGNE 15000',email:validReply||PREPARER_EMAIL,reply_to:validReply||PREPARER_EMAIL,to_email:PREPARER_EMAIL,
+   time:new Date().toISOString(),subject,message};
+  included.forEach((f,i)=>{
+   const dataUri='data:'+(f.contentType||'application/octet-stream')+';base64,'+Buffer.from(f.content).toString('base64');
+   params[i===0?'my_file':'my_file_'+(i+1)]=dataUri;
+  });
+  if(included.length)params.attachments=included.map(f=>({name:f.filename,contentType:f.contentType||'application/octet-stream',data:Buffer.from(f.content).toString('base64')}));
+  const payload={service_id:process.env.EMAILJS_SERVICE_ID,template_id:process.env.EMAILJS_TEMPLATE_ID,
+   user_id:process.env.EMAILJS_PUBLIC_KEY,template_params:params};
+  if(process.env.EMAILJS_PRIVATE_KEY)payload.accessToken=process.env.EMAILJS_PRIVATE_KEY;
+  const ctrl=new AbortController();const timer=setTimeout(()=>ctrl.abort(),20000);
+  try{
+   const r=await fetch(process.env.EMAILJS_API_URL||'https://api.emailjs.com/api/v1.0/email/send',{method:'POST',signal:ctrl.signal,
+    headers:{'content-type':'application/json'},body:JSON.stringify(payload)});
+   if(!r.ok)throw new Error('EmailJS HTTP '+r.status);
+  }finally{clearTimeout(timer);}
+  return;
+ }
+ if(process.env.MAILJET_API_KEY&&process.env.MAILJET_SECRET_KEY){
+  const message={From:{Email:PREPARER_EMAIL,Name:'LIGNE 15000'},To:[{Email:PREPARER_EMAIL,Name:'LIGNE 15000'}],Subject:subject,TextPart:text};
+  if(replyTo&&/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(replyTo))message.ReplyTo={Email:replyTo};
+  if(attachments&&attachments.length)message.Attachments=attachments.map(f=>({ContentType:f.contentType||'application/octet-stream',Filename:f.filename,Base64Content:Buffer.from(f.content).toString('base64')}));
+  const ctrl=new AbortController();const timer=setTimeout(()=>ctrl.abort(),20000);
+  try{
+   const r=await fetch(process.env.MAILJET_API_URL||'https://api.mailjet.com/v3.1/send',{method:'POST',signal:ctrl.signal,
+    headers:{Authorization:'Basic '+Buffer.from(process.env.MAILJET_API_KEY+':'+process.env.MAILJET_SECRET_KEY).toString('base64'),'content-type':'application/json'},
+    body:JSON.stringify({Messages:[message]})});
+   if(!r.ok)throw new Error('Mailjet HTTP '+r.status);
+   // Mailjet can return HTTP 200 with a per-message error status.
+   const data=await r.json().catch(()=>null);
+   const status=data&&data.Messages&&data.Messages[0]&&data.Messages[0].Status;
+   if(status&&status!=='success')throw new Error('Mailjet status '+status);
+  }finally{clearTimeout(timer);}
+  return;
+ }
  if(process.env.RESEND_API_KEY){
   const payload={from:process.env.RESEND_FROM||'LIGNE 15000 <onboarding@resend.dev>',to:[PREPARER_EMAIL],subject,text};
   if(replyTo&&/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(replyTo))payload.reply_to=replyTo;
@@ -578,4 +630,4 @@ app.use((err,req,res,next)=>{
  return res.status(tooBig?413:500).json({error:tooBig?'Requête trop volumineuse / Request too large':'Erreur interne / Internal error'});
 });
 app.use((req,res)=>res.status(404).json({error:'Introuvable / Not found'}));
-init().then(()=>app.listen(PORT,()=>console.log(`LIGNE 15000 on ${PORT}, db ${USE_PG?'Postgres':'SQLite'}, email ${process.env.RESEND_API_KEY?'Resend HTTPS':process.env.BREVO_API_KEY?'Brevo HTTPS':process.env.SMTP_HOST?'SMTP':'NOT CONFIGURED'}, storage email-only (dossiers not stored)`))).catch(e=>{console.error(e);process.exit(1);});
+init().then(()=>app.listen(PORT,()=>console.log(`LIGNE 15000 on ${PORT}, db ${USE_PG?'Postgres':'SQLite'}, email ${emailjsConfigured()?'EmailJS HTTPS':(process.env.MAILJET_API_KEY&&process.env.MAILJET_SECRET_KEY)?'Mailjet HTTPS':process.env.RESEND_API_KEY?'Resend HTTPS':process.env.BREVO_API_KEY?'Brevo HTTPS':process.env.SMTP_HOST?'SMTP':'NOT CONFIGURED'}, storage email-only (dossiers not stored)`))).catch(e=>{console.error(e);process.exit(1);});
