@@ -6,7 +6,7 @@
 <div class="lang"><a class="doc-link" href="#document-send" data-i="docSendLink">📎 Envoyer un document</a> <button id="frBtn" class="on">Français</button> <button id="enBtn">English</button></div></div></div>
 <header class="hero"><h1 data-i="heroTitle">Vos impôts, préparés simplement.</h1>
 <p data-i="heroSub">Fédéral et Québec. Remplissez vos feuillets, ajoutez vos documents en photo ou PDF, et envoyez le tout en quelques clics.</p>
-<div class="badges"><span data-i="b1">✓ Fédéral + Québec</span><span data-i="b2">✓ Envoi en quelques clics</span><span data-i="b3">✓ Non conservés sur le site</span><span data-i="b4">✓ Particuliers · Couples · Étudiants · Travailleurs autonomes</span><span data-i="b5">✓ Votre adresse IP n'est pas conservée</span><span data-i="b6">⏱ Dossier traité en 48 h après réception du paiement et des documents complets</span></div></header>
+<div class="badges"><span data-i="b1">✓ Fédéral + Québec</span><span data-i="b2">✓ Envoi en quelques clics</span><span data-i="b3">✓ Non conservés sur le site</span><span data-i="b4">✓ Particuliers · Entreprises · Corporations</span><span data-i="b5">✓ Votre adresse IP n'est pas conservée</span><span data-i="b6">⏱ Dossier traité en 48 h après réception du paiement et des documents complets</span></div></header>
 <main>
 <div class="trust" style="margin-bottom:20px">
 <div><b data-i="t1t">1. Remplissez</b><span data-i="t1">Vos infos et vos feuillets, guidé étape par étape.</span></div>
@@ -24,7 +24,7 @@
 <div class="price-grid" id="priceGrid"></div>
 <div class="extras-head"><p class="eyebrow" data-i="extrasEyebrow">Services supplémentaires</p><h3 data-i="extrasTitle">Ajoutez seulement ce dont vous avez besoin</h3><p data-i="extrasSub">Ces suppléments s'ajoutent à votre service principal, taxes incluses. Rien n'est ajouté sans votre choix.</p></div>
 <div class="extras-grid">
-<article class="price-card extra-card" id="govCard"><span class="extra-badge" data-i="addonBadge">Supplément en ligne</span><h3 data-i="govCardTitle">Accompagnement ouverture de comptes gouvernementaux</h3><div class="price">+68,98&nbsp;$<small data-i="govCardPrice">60 $ + taxes · taxes incluses</small></div><ul><li data-i="govItem1">Accompagnement en ligne, étape par étape</li><li data-i="govItem2">Mon dossier (ARC) et autres comptes gouvernementaux</li><li data-i="govItem3">Vous saisissez vous-même vos mots de passe — ne les partagez jamais</li></ul><div class="extra-fields" id="govIdentityFields">
+<article class="price-card extra-card" id="govCard"><span class="extra-badge" data-i="addonBadge">Supplément en ligne</span><h3 data-i="govCardTitle">Accompagnement ouverture de comptes gouvernementaux</h3><div class="price">+68,98&nbsp;$<small data-i="govCardPrice">60 $ + taxes · taxes incluses</small></div><ul><li data-i="govItem1">Accompagnement en ligne, étape par étape</li><li data-i="govItem2">Mon dossier (ARC), Mon dossier entreprise et autres comptes gouvernementaux</li><li data-i="govItem3">Vous saisissez vous-même vos mots de passe — ne les partagez jamais</li></ul><div class="extra-fields" id="govIdentityFields">
 <p class="extra-help" style="flex:none;margin:0"><b data-i="govIdentityTitle">Informations requises si ce service est choisi *</b><br><span data-i="govIdentityHelp">NAS complet, date de naissance et adresse complète inscrite à votre dossier gouvernemental obligatoires pour l'ouverture des comptes gouvernementaux.</span></p>
 <label><span data-i="sin">Numéro d'assurance sociale (NAS) complet</span> *<input name="gov_sin" id="govSin" inputmode="numeric" autocomplete="off" placeholder="123 456 789" maxlength="11" pattern="[0-9 -]{9,11}"></label>
 <label><span data-i="dateOfBirth">Date de naissance</span> *<input name="gov_date_of_birth" id="govDateOfBirth" type="date" autocomplete="bday"></label>
@@ -61,13 +61,13 @@
 <label><span data-i="postalCode">Code postal</span> *<input name="postal_code" id="postalCode" required autocomplete="postal-code" placeholder="H1A 1A1" maxlength="7"></label>
 </div><p class="warn" data-i="identityNote">🔒 NAS complet, date de naissance et adresse complète inscrite à votre dossier gouvernemental obligatoires pour préparer votre dossier. Ces informations confidentielles sont transmises à votre préparateur et utilisées uniquement pour vos impôts.</p></div>
 
-<div class="page" id="p2" hidden><h2 data-i="p2t">Vos feuillets</h2><p data-i="p2sub">Cochez seulement les sections qui vous concernent : particulier, travail autonome (T2125), situations spéciales, location et gains en capital. Vous pouvez aussi téléverser vos documents à l'étape suivante.</p><div id="slips"></div></div>
+<div class="page" id="p2" hidden><h2 data-i="p2t">Feuillets, entreprise et corporation</h2><p data-i="p2sub">Cochez seulement les sections qui vous concernent : particulier, entreprise individuelle (T2125), corporation (T2), sommaires d'employeur, paie, situations spéciales, location et gains en capital. Vous pouvez aussi téléverser vos documents à l'étape suivante.</p><div id="slips"></div></div>
 
 <div class="page" id="p3" hidden><h2 data-i="p3t">Vos documents</h2><p data-i="p3sub">Prenez une photo de vos feuillets ou choisissez-les dans votre bibliothèque. PDF acceptés. 10 Mo max par fichier.</p>
 <label class="upload" id="drop"><div style="font-size:40px">📎</div><b data-i="upload">Toucher pour ajouter des documents</b><br><span data-i="uploadSub">Photo, image, PDF, Excel, CSV ou Word — plusieurs fichiers possibles</span>
 <input id="files" type="file" accept="image/*,application/pdf,.xlsx,.xls,.csv,.doc,.docx" multiple></label>
 <div class="filelist" id="filelist"></div>
-<p data-i="docList">Exemples : T4, RL-1, RL-31, T2125, baux, avis de cotisation, spécimen de chèque.</p></div>
+<p data-i="docList">Exemples : T4, RL-1, RL-31, T2125, états financiers, T2, sommaires T4/T4A/RL-1, registres de paie, TPS/TVQ, baux, avis de cotisation, spécimen de chèque.</p></div>
 
 <div class="page" id="p4" hidden><h2 data-i="p4t">Vérification et envoi</h2>
 <label><span data-i="notes">Notes pour votre préparateur</span><textarea name="notes" rows="3"></textarea></label>
