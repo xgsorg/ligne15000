@@ -25,7 +25,7 @@
   <div class="chat-head"><b class="chat-title"></b><button type="button" class="chat-close" aria-label="Fermer / Close">×</button></div>
   <p class="chat-sub"></p><p class="chat-warn"></p>
   <div class="chat-msgs" aria-live="polite"></div>
-  <form class="chat-form"><input class="chat-input" maxlength="1000" autocomplete="off"><button type="submit" class="chat-send"></button></form>
+  <form class="chat-form"><label class="hp" aria-hidden="true">Site web<input class="chat-hp" name="website" tabindex="-1" autocomplete="off"></label><input class="chat-input" maxlength="1000" autocomplete="off"><button type="submit" class="chat-send"></button></form>
  </div><button type="button" class="chat-fab" aria-label="Clavardage / Chat">💬</button>`;
  document.body.appendChild(wrap);
  const panel=wrap.querySelector('.chat-panel'),msgs=wrap.querySelector('.chat-msgs'),input=wrap.querySelector('.chat-input');
@@ -47,7 +47,7 @@
  wrap.querySelector('.chat-form').onsubmit=async e=>{
   e.preventDefault();const text=input.value.trim();if(!text)return;input.value='';
   try{
-   const r=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session_id:session,message:text,lang:lang()})});
+   const r=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session_id:session,message:text,lang:lang(),website:wrap.querySelector('.chat-hp').value})});
    const d=await r.json();if(!r.ok)throw new Error(d.error||'error');
    session=d.session_id;render(d.messages);startPoll();
   }catch(err){render([{from:'robot',text:T[lang()].expired}]);session=null;}

@@ -136,7 +136,7 @@ if(!docFiles.length){alert(I[lang].docSendNeedFile);return;}
 const email=document.getElementById('docSendEmail').value.trim();
 if(email&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){alert(I[lang].docSendBadEmail);return;}
 const btn=document.getElementById('docSendBtn');btn.disabled=true;btn.textContent=I[lang].sending;
-const fd=new FormData();fd.append('name',document.getElementById('docSendName').value.trim());fd.append('email',email);fd.append('note',document.getElementById('docSendNote').value.trim());fd.append('lang',lang);
+const fd=new FormData();fd.append('name',document.getElementById('docSendName').value.trim());fd.append('email',email);fd.append('note',document.getElementById('docSendNote').value.trim());fd.append('lang',lang);fd.append('website_url',document.getElementById('docWebsiteUrl')?document.getElementById('docWebsiteUrl').value:'');
 docFiles.forEach(f=>fd.append('documents',f));
 try{const res=await fetch('/api/document-send',{method:'POST',body:fd});const j=await res.json();
 if(!res.ok){alert(j.error);btn.disabled=false;btn.textContent=I[lang].docSendBtn;return;}

@@ -8,12 +8,4 @@
 <p id="err" style="color:#b91c1c;font-weight:700"></p>
 <p style="margin-top:18px"><a class="btn" href="/admin-chat.html">💬 Clavardage en direct (répondre aux clients)</a></p>
 </section></main>
-<script>
-document.getElementById('checkBtn').onclick=async()=>{
- const pw=document.getElementById('pw').value;
- try{const r=await fetch('/api/admin/stats',{headers:{'x-admin-password':pw}});const d=await r.json();
- if(!r.ok)throw new Error(d.error||r.status);
- document.getElementById('visits').textContent=d.visits+' visite(s)';document.getElementById('err').textContent='';
- }catch(e){document.getElementById('err').textContent=e.message;}
-};
-</script></body></html>
+<script src="/admin.js"></script></body></html>

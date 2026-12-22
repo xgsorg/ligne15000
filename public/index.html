@@ -40,7 +40,7 @@
 
 <section class="card" id="intake">
 <div class="steps"><div class="step on" id="st1" data-i="s1">1 · Vos infos</div><div class="step" id="st2" data-i="s2">2 · Feuillets</div><div class="step" id="st3" data-i="s3">3 · Documents</div><div class="step" id="st4" data-i="s4">4 · Envoi</div></div>
-<form id="form" novalidate>
+<form id="form" novalidate><label class="hp" aria-hidden="true">Site web<input name="website_url" tabindex="-1" autocomplete="off"></label>
 <div class="page" id="p1"><h2 data-i="p1t">Vos informations</h2><div class="grid">
 <label><span data-i="name">Nom complet</span> *<input name="name" required autocomplete="name"></label>
 <label><span data-i="email">Courriel</span> *<input name="email" type="email" required autocomplete="email"></label>
@@ -85,7 +85,7 @@
 </form><div id="done"></div></section>
 <section class="card doc-send" id="document-send">
 <div class="doc-send-head"><div class="doc-send-icon">📤</div><div><p class="eyebrow" data-i="docSendEyebrow">Envoi direct · sans stress</p><h2 data-i="docSendTitle">Envoyer un document</h2><p data-i="docSendSub">Vous avez oublié un document, ou vous voulez en envoyer un autre ? Envoyez-le ici, tout simplement — aucun service à choisir, aucun paiement requis pour cet envoi.</p></div><div class="tax-note" data-i="docSendFree">Aucun paiement requis</div></div>
-<form id="docSendForm" novalidate>
+<form id="docSendForm" novalidate><label class="hp" aria-hidden="true">Site web<input name="website_url" id="docWebsiteUrl" tabindex="-1" autocomplete="off"></label>
 <div class="grid">
 <label><span data-i="docSendName">Votre nom (optionnel)</span><input name="name" id="docSendName" autocomplete="name"></label>
 <label><span data-i="docSendEmail">Votre courriel (optionnel)</span><input name="email" id="docSendEmail" type="email" autocomplete="email"></label>
