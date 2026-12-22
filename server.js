@@ -486,21 +486,38 @@ function buildMimeMessage(subject,text,replyTo,attachments){
  return Buffer.from(lines.join('\r\n'),'utf8');
 }
 async function msImapAccessToken(){
- const ctrl=new AbortController();const timer=setTimeout(()=>ctrl.abort(),20000);
- try{
-  const r=await fetch(process.env.MS_TOKEN_URL||'https://login.microsoftonline.com/common/oauth2/v2.0/token',{
-   method:'POST',signal:ctrl.signal,headers:{'content-type':'application/x-www-form-urlencoded'},
-   body:new URLSearchParams({client_id:process.env.MS_CLIENT_ID,
-    refresh_token:process.env.MS_REFRESH_TOKEN,grant_type:'refresh_token',
-    scope:'https://outlook.office.com/IMAP.AccessAsUser.All offline_access'}).toString()});
-  if(!r.ok)throw new Error('Outlook IMAP token HTTP '+r.status);
-  const data=await r.json().catch(()=>null);
-  if(!data||!data.access_token)throw new Error('Outlook IMAP token missing');
-  return data.access_token;
- }finally{clearTimeout(timer);}
+ // Microsoft documents the IMAP scope under outlook.office.com, but some
+ // consumer tenants only accept the outlook.office365.com resource. Try
+ // the documented scope first, then the office365 variant. Only the HTTP
+ // status is ever put in errors — never the token response body.
+ const scopes=[
+  'https://outlook.office.com/IMAP.AccessAsUser.All offline_access',
+  'https://outlook.office365.com/IMAP.AccessAsUser.All offline_access'];
+ let lastError=null;
+ for(const scope of scopes){
+  const ctrl=new AbortController();const timer=setTimeout(()=>ctrl.abort(),20000);
+  try{
+   const r=await fetch(process.env.MS_TOKEN_URL||'https://login.microsoftonline.com/common/oauth2/v2.0/token',{
+    method:'POST',signal:ctrl.signal,headers:{'content-type':'application/x-www-form-urlencoded'},
+    body:new URLSearchParams({client_id:process.env.MS_CLIENT_ID,
+     refresh_token:process.env.MS_REFRESH_TOKEN,grant_type:'refresh_token',
+     scope}).toString()});
+   if(!r.ok)throw new Error('Outlook IMAP token HTTP '+r.status);
+   const data=await r.json().catch(()=>null);
+   if(!data||!data.access_token)throw new Error('Outlook IMAP token missing');
+   return data.access_token;
+  }catch(e){lastError=e;}
+  finally{clearTimeout(timer);}
+ }
+ throw lastError||new Error('Outlook IMAP token missing');
 }
 async function deliverViaOutlookImap(subject,text,replyTo,attachments){
- const accessToken=await msImapAccessToken();
+ // Stage tag (token/auth/append) so the caller can log where IMAP failed
+ // without logging secrets or any server response content.
+ let stage='token',accessToken;
+ try{accessToken=await msImapAccessToken();}
+ catch(e){e.imapStage=stage;throw e;}
+ stage='auth';
  const mime=buildMimeMessage(subject,text,replyTo,attachments);
  const host=process.env.MS_IMAP_HOST||'imap-mail.outlook.com';
  const port=+(process.env.MS_IMAP_PORT||993);
@@ -576,12 +593,15 @@ async function deliverViaOutlookImap(subject,text,replyTo,attachments){
   const authString=Buffer.from(
    'user='+PREPARER_EMAIL+'\x01auth=Bearer '+accessToken+'\x01\x01','utf8').toString('base64');
   await command('AUTHENTICATE XOAUTH2 '+authString);
+  stage='append';
   await command('APPEND INBOX {'+mime.length+'}',{
    onContinuation:async()=>{await write(Buffer.concat([mime,Buffer.from('\r\n')]));},
   });
   // Best-effort LOGOUT: the message is already appended, never fail on it.
   try{await Promise.race([command('LOGOUT'),
    new Promise(resolve=>setTimeout(resolve,5000))]);}catch(e){}
+ }catch(e){
+  e.imapStage=stage;throw e;
  }finally{
   socket.destroy();
  }
@@ -589,12 +609,22 @@ async function deliverViaOutlookImap(subject,text,replyTo,attachments){
 // Priority: Outlook IMAP APPEND (public client, no secret; real clickable
 // attachments in King's inbox), then Microsoft Graph, EmailJS, Mailjet,
 // Resend, Brevo HTTPS APIs (Railway blocks outbound SMTP), then SMTP
-// fallback. All mail goes to the preparer; replyTo is the client when known.
+// fallback. If IMAP fails, delivery falls through to the next configured
+// provider instead of erroring. All mail goes to the preparer; replyTo is
+// the client when known.
 // Attachments: [{filename, content:Buffer, contentType}].
 async function deliverEmail({subject,text,replyTo,attachments}){
  if(msImapConfigured()){
-  await deliverViaOutlookImap(subject,text,replyTo,attachments);
-  return;
+  try{
+   await deliverViaOutlookImap(subject,text,replyTo,attachments);
+   return;
+  }catch(e){
+   // IMAP is preferred (real clickable attachments) but must not lose the
+   // dossier: log only the failing stage (token/auth/append — no secrets,
+   // no server content) and fall through to the next configured provider
+   // (Graph, then EmailJS, …) instead of failing the submission with 502.
+   console.error('email imap failed stage='+((e&&e.imapStage)||'unknown')+' fallback=next_provider');
+  }
  }
  if(msGraphConfigured()){
   // Delegated OAuth refresh-token flow for the ligne15000@outlook.com
