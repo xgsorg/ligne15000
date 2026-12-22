@@ -1,5 +1,5 @@
 'use strict';
-const express=require('express'),fs=require('fs'),path=require('path'),multer=require('multer');
+const express=require('express'),fs=require('fs'),path=require('path'),multer=require('multer'),crypto=require('crypto');
 const {estimate}=require('./tax');
 const app=express(),PORT=process.env.PORT||3000;
 const PREPARER_EMAIL='ligne15000@outlook.com'; // Dossiers are emailed here only; never stored in the site database.
@@ -30,7 +30,10 @@ function validateGovIdentity(d){
  return null;
 }
 
-app.use(express.json({limit:'2mb'}));app.use(express.static(path.join(__dirname,'public')));
+app.use(express.json({limit:'2mb'}));
+// Anonymous visit counter: count only, no IP/identity ever stored.
+app.use((req,res,next)=>{if(req.method==='GET'&&req.path==='/')incrementVisit();next();});
+app.use(express.static(path.join(__dirname,'public')));
 const DB_URL=process.env.DATABASE_URL||process.env.LIGNE15000_DATABASE_URL;const USE_PG=!!DB_URL;let pool,sqlite;
 if(USE_PG){const{Pool}=require('pg');pool=new Pool({connectionString:DB_URL,ssl:/sslmode=require|neon\.tech|railway|render|supabase/.test(DB_URL)?{rejectUnauthorized:false}:undefined});}
 else{const{DatabaseSync}=require('node:sqlite');fs.mkdirSync(path.join(__dirname,'data'),{recursive:true});sqlite=new DatabaseSync(process.env.DB_PATH||path.join(__dirname,'data','ligne15000.db'));}
@@ -44,10 +47,18 @@ async function init(){
  await q('DELETE FROM documents');
  await q('DELETE FROM submissions');
  try{await q('VACUUM');}catch(e){}
+ // Visit counter persistence (count only) when DATABASE_URL is present.
+ await q('CREATE TABLE IF NOT EXISTS site_counter(id INTEGER PRIMARY KEY,count BIGINT DEFAULT 0)');
+ if(USE_PG)await q('INSERT INTO site_counter(id,count) VALUES(1,0) ON CONFLICT(id) DO NOTHING');
+ else await q('INSERT OR IGNORE INTO site_counter(id,count) VALUES(1,0)');
+ const rows=await q('SELECT count FROM site_counter WHERE id=1');
+ if(rows[0])visits=Math.max(visits,Number(rows[0].count)||0);
 }
+let visits=0;
+function incrementVisit(){visits++;if(USE_PG)q('UPDATE site_counter SET count=? WHERE id=1',[visits]).catch(()=>{});}
 const upload=multer({storage:multer.memoryStorage(),limits:{fileSize:10*1024*1024,files:20},fileFilter:(req,file,cb)=>cb(null,/image\/|application\/pdf|spreadsheet|excel|csv|word|officedocument/.test(file.mimetype)||/\.(pdf|xlsx?|csv|docx?|jpe?g|png|webp|heic|txt)$/i.test(file.originalname))});
-app.get('/api/health',(req,res)=>res.json({ok:true,name:'LIGNE 15000',db:USE_PG?'postgres':'sqlite',persistent:false,storage:'email_only',dossiers_stored:false,netfile:false,email_configured:!!process.env.SMTP_HOST,note:'NETFILE/EFILE requires CRA certification'}));
-app.get('/api/config',(req,res)=>res.json({preparer_email:PREPARER_EMAIL,email_configured:!!process.env.SMTP_HOST,storage:'email_only',dossiers_stored:false,services:SERVICES,payment:{method:'Interac e-Transfer',email:'ligne15000@outlook.com',autodeposit:true}}));
+app.get('/api/health',(req,res)=>res.json({ok:true,name:'LIGNE 15000',db:USE_PG?'postgres':'sqlite',persistent:false,storage:'email_only',dossiers_stored:false,announcement:process.env.SITE_ANNOUNCEMENT||'',chat:true,netfile:false,email_configured:!!process.env.SMTP_HOST,note:'NETFILE/EFILE requires CRA certification'}));
+app.get('/api/config',(req,res)=>res.json({announcement:process.env.SITE_ANNOUNCEMENT||'',preparer_email:PREPARER_EMAIL,email_configured:!!process.env.SMTP_HOST,storage:'email_only',dossiers_stored:false,services:SERVICES,payment:{method:'Interac e-Transfer',email:'ligne15000@outlook.com',autodeposit:true}}));
 app.post('/api/estimate',(req,res)=>res.json(estimate(req.body||{})));
 function derive(d){
  const s=d.slips||{};let inc=+d.employment_income||0,other=+d.other_income||0,wh=+d.tax_withheld||0,rrsp=+d.rrsp||0;
@@ -120,4 +131,122 @@ app.post('/api/document-send',upload.array('documents',20),async(req,res)=>{
  if(!mail.emailed)return res.status(502).json(EMAIL_FAIL);
  res.json({ok:true,kind:'document_only',documents:files.length,emailed:true,stored:false,message:'Document(s) envoyé(s) par courriel au préparateur. Ils ne sont pas conservés sur le site. / Document(s) emailed to the preparer. They are not stored on this site.'});
 });
+
+// --- Live chat: robot answers ONLY about LIGNE 15000; King can reply as LIGNE 15000.
+// Conversations live in memory only (never in DB), auto-expire after 2 hours.
+const chats=new Map(),CHAT_TTL=2*60*60*1000;
+function cleanChats(){const now=Date.now();for(const[id,c]of chats)if(now-c.updated>CHAT_TTL)chats.delete(id);}
+setInterval(cleanChats,5*60*1000).unref();
+const norm=t=>String(t||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+const has=(t,...ws)=>ws.some(w=>t.includes(w));
+function robotReply(raw,lang){
+ const t=norm(raw),en=lang==='en'||has(t,'how much','price','hello','hi ','documents','payment','deadline','sin ','send','tax return','what do');
+ const R=(fr,enTxt)=>en?enTxt:fr;
+ if(/\d[\d -]{7,}\d/.test(raw)&&String(raw).replace(/\D/g,'').length>=9)
+  return R("⚠️ Ne mettez jamais votre NAS dans le clavardage. Le NAS complet, la date de naissance et l'adresse complète inscrite à votre dossier gouvernemental se mettent seulement dans le formulaire du site, jamais ici.",
+           "⚠️ Never put your SIN in this chat. Your full SIN, date of birth and full address listed in your government file go only in the site form, never here.");
+ if(has(t,'bonjour','salut','allo','hello','hi','hey')&&t.length<30)
+  return R("Bonjour ! Je suis l'assistant LIGNE 15000. Posez-moi vos questions sur nos services, prix, documents ou le paiement Interac.",
+           "Hello! I'm the LIGNE 15000 assistant. Ask me about our services, prices, documents or Interac payment.");
+ // Specific prices first
+ const price=(fr,enTxt)=>R(fr,enTxt);
+ if(has(t,'sommaire','payroll','employes','employees','la paie','service de paie','t4 summary'))
+  return price("Sommaires et paie, taxes incluses : Base 339,18 $ (1 à 5 employés), Élevé 684,10 $ (6 à 20), Complexe 1 144,00 $ (21+ / corrections).",
+               "Summaries and payroll, taxes included: Basic $339.18 (1–5 employees), Advanced $684.10 (6–20), Complex $1,144.00 (21+ / corrections).");
+ if(has(t,'corporation inactive','inactive corporation','inactive'))
+  return price("Corporation inactive : dès 281,69 $ taxes incluses.","Inactive corporation: from $281.69 taxes included.");
+ if(has(t,'corporation','t2','compagnie','entreprise incorporee','incorporated','company'))
+  return price("Corporation active : dès 914,05 $ taxes incluses. Corporation inactive : dès 281,69 $ taxes incluses.",
+               "Active corporation: from $914.05 taxes included. Inactive corporation: from $281.69 taxes included.");
+ if(has(t,'autonome','self-employed','self employed','t2125','travailleur'))
+  return price("Travailleur autonome : dès 212,70 $ taxes incluses.","Self-employed: from $212.70 taxes included.");
+ if(has(t,'couple'))
+  return price("Couple : dès 172,46 $ taxes incluses.","Couple: from $172.46 taxes included.");
+ if(has(t,'etudiant','student'))
+  return price("Étudiant : dès 86,23 $ taxes incluses.","Student: from $86.23 taxes included.");
+ if(has(t,'locatif','location','rental','immeuble','t776','loyer'))
+  return price("Revenus locatifs : +103,48 $ par immeuble, taxes incluses.","Rental income: +$103.48 per property, taxes included.");
+ if(has(t,'tps','tvq','gst','qst'))
+  return price("TPS/TVQ : dès 114,98 $ taxes incluses.","GST/QST: from $114.98 taxes included.");
+ if(has(t,'mon dossier','compte gouvernement','government account','my account','accompagnement'))
+  return price("Accompagnement ouverture de comptes gouvernementaux (Mon dossier, Mon dossier entreprise…) : 68,98 $ taxes incluses. Vous saisissez vous-même vos mots de passe, ne les partagez jamais.",
+               "Help opening government accounts (My Account, My Business Account…): $68.98 taxes included. You enter your own passwords — never share them.");
+ if(has(t,'montant libre','montant supplementaire','custom amount','autre annee','another year'))
+  return price("Vous pouvez envoyer un montant exact supplémentaire (autre année, service de plus) avec la raison, taxes incluses tel qu'inscrit, même sans choisir d'autre service.",
+               "You can send an exact additional amount (another year, extra service) with the reason, taxes included as entered, even without choosing another service.");
+ if(has(t,'prix','combien','tarif','coute','price','how much','cost','rate'))
+  return price("Prix taxes incluses (TPS 5 % + TVQ 9,975 %) : Particulier dès 109,23 $, Couple dès 172,46 $, Étudiant dès 86,23 $, Travailleur autonome dès 212,70 $, Locatif +103,48 $/immeuble, Corporation inactive dès 281,69 $, Corporation active dès 914,05 $, TPS/TVQ dès 114,98 $, Sommaires/paie 339,18 $ / 684,10 $ / 1 144,00 $.",
+               "Prices taxes included (GST 5% + QST 9.975%): Individual from $109.23, Couple from $172.46, Student from $86.23, Self-employed from $212.70, Rental +$103.48/property, Inactive corporation from $281.69, Active corporation from $914.05, GST/QST from $114.98, Summaries/payroll $339.18 / $684.10 / $1,144.00.");
+ if(has(t,'interac','payer','paiement','payment','pay ','virement','e-transfer','etransfer'))
+  return price("Paiement par virement Interac (dépôt automatique) à ligne15000@outlook.com, en même temps que l'envoi des documents. Inscrivez votre nom complet et le service choisi dans le message du virement. Le travail commence le jour où le paiement est reçu; seuls les services payés sont effectués.",
+               "Payment by Interac e-Transfer (autodeposit) to ligne15000@outlook.com, at the same time as you send your documents. Put your full name and chosen service in the transfer message. Work starts the day payment is received; only paid services are provided.");
+ if(has(t,'feuillet','slip','t4','rl-1','rl1','rl-31','t5','reer','rrsp'))
+  return price("Feuillets acceptés sur le site : T4, RL-1, T4A, RL-31, T5/RL-3, garderie (RL-24), médical, scolarité (T2202/RL-8), REER, plus T2125, TPS/TVQ, T2, sommaires d'employeur, paie, T776 et gains en capital. Vous pouvez les remplir ou téléverser une photo/PDF.",
+               "Slips accepted on the site: T4, RL-1, T4A, RL-31, T5/RL-3, childcare (RL-24), medical, tuition (T2202/RL-8), RRSP, plus T2125, GST/QST, T2, employer summaries, payroll, T776 and capital gains. Fill them in or upload a photo/PDF.");
+ if(has(t,'document','photo','pdf','televers','upload','envoyer un','oublie','forgot'))
+  return price("Téléversez vos documents en photo ou PDF dans le formulaire (étape 3). Document oublié ou supplémentaire ? Utilisez la case « Envoyer un document » au bas de la page, sans paiement requis.",
+               "Upload your documents as a photo or PDF in the form (step 3). Forgot a document or have an extra one? Use the “Send a document” box at the bottom of the page, no payment required.");
+ if(has(t,'nas','sin','assurance sociale','social insurance','date de naissance','date of birth','adresse','address'))
+  return price("Dans le formulaire (jamais dans ce clavardage), le NAS complet, la date de naissance et l'adresse complète inscrite à votre dossier gouvernemental sont obligatoires pour préparer votre dossier.",
+               "In the form (never in this chat), your full SIN, date of birth and full address listed in your government file are required to prepare your file.");
+ if(has(t,'conserve','stocke','securite','confidentiel','prive','stored','privacy','secure','delete','supprim'))
+  return price("Vos dossiers ne sont pas conservés sur le site : ils sont envoyés par courriel uniquement à ligne15000@outlook.com, et le préparateur les supprime une fois votre dossier terminé.",
+               "Your files are not stored on this site: they are emailed only to ligne15000@outlook.com, and the preparer deletes them once your file is completed.");
+ if(has(t,'delai','combien de temps','quand','deadline','how long','when','rapide','fast'))
+  return price("Le travail commence le jour où le paiement Interac et les documents sont reçus. Le préparateur vous confirme le délai exact selon votre dossier. Écrivez à ligne15000@outlook.com pour un délai précis.",
+               "Work starts the day your Interac payment and documents are received. The preparer confirms the exact turnaround for your file. Email ligne15000@outlook.com for a precise timeline.");
+ if(has(t,'arc','cra','netfile','efile','certifie','certified','soumission','transmet','file my','submit'))
+  return price("Le site recueille vos renseignements et documents; il n'est pas certifié par l'ARC. Votre préparateur transmet votre déclaration fédéral et Québec avec son logiciel certifié, après votre autorisation.",
+               "The site collects your information and documents; it is not CRA-certified. Your preparer files your federal and Quebec returns with his certified software, after your authorization.");
+ if(has(t,'federal','quebec','provinc'))
+  return price("Oui, LIGNE 15000 prépare les impôts fédéral et Québec.","Yes, LIGNE 15000 prepares federal and Quebec taxes.");
+ if(has(t,'comment','commencer','etape','how do i','how to','start','fonctionne','marche'))
+  return price("C'est simple : 1) remplissez vos infos et feuillets, 2) téléversez vos documents en photo ou PDF, 3) envoyez le formulaire et le paiement Interac à ligne15000@outlook.com en même temps.",
+               "It's simple: 1) fill in your info and slips, 2) upload your documents as a photo or PDF, 3) send the form and the Interac payment to ligne15000@outlook.com at the same time.");
+ if(has(t,'contact','courriel','email','telephone','phone','joindre','reach'))
+  return price("Vous pouvez écrire à ligne15000@outlook.com.","You can email ligne15000@outlook.com.");
+ if(has(t,'merci','thank'))
+  return price("Avec plaisir ! Autre question sur nos services, prix ou documents ?","You're welcome! Any other question about our services, prices or documents?");
+ if(has(t,'impot','tax','declaration','retour','remboursement','refund','service'))
+  return price("LIGNE 15000 prépare les impôts fédéral et Québec pour particuliers, travailleurs autonomes, entreprises et corporations. Demandez-moi un prix précis, les documents requis ou comment payer par Interac.",
+               "LIGNE 15000 prepares federal and Quebec taxes for individuals, self-employed, businesses and corporations. Ask me for a specific price, required documents or how to pay by Interac.");
+ return R("Je peux seulement répondre aux questions sur LIGNE 15000 : services, prix, feuillets, documents, paiement Interac et envoi de votre dossier. Pour autre chose, écrivez à ligne15000@outlook.com.",
+          "I can only answer questions about LIGNE 15000: services, prices, slips, documents, Interac payment and sending your file. For anything else, email ligne15000@outlook.com.");
+}
+function getChat(id){cleanChats();let c=id&&chats.get(id);if(!c){c={id:crypto.randomUUID(),created:Date.now(),updated:Date.now(),messages:[]};chats.set(c.id,c);}return c;}
+const pubChat=c=>({id:c.id,created:c.created,updated:c.updated,messages:c.messages});
+app.post('/api/chat',(req,res)=>{
+ const message=String((req.body||{}).message||'').trim().slice(0,1000);
+ if(!message)return res.status(400).json({error:'Message requis / Message required'});
+ const c=getChat((req.body||{}).session_id);
+ const safe=message.replace(/\d[\d -]{7,}\d/g,'***'); // never keep a SIN-like number in chat memory
+ c.messages.push({from:'client',text:safe,at:Date.now()});
+ const reply=robotReply(message,(req.body||{}).lang);
+ c.messages.push({from:'robot',text:reply,at:Date.now()});
+ c.updated=Date.now();
+ res.json({session_id:c.id,reply,messages:c.messages});
+});
+app.get('/api/chat/:id',(req,res)=>{cleanChats();const c=chats.get(req.params.id);if(!c)return res.status(404).json({error:'Conversation expirée / Conversation expired'});res.json(pubChat(c));});
+function adminOk(req){
+ const pw=process.env.ADMIN_PASSWORD;if(!pw)return false;
+ const given=String(req.headers['x-admin-password']||(req.body||{}).password||'');
+ const a=Buffer.from(given),b=Buffer.from(pw);
+ return a.length===b.length&&crypto.timingSafeEqual(a,b);
+}
+function requireAdmin(req,res,next){
+ if(!process.env.ADMIN_PASSWORD)return res.status(503).json({error:'ADMIN_PASSWORD non configuré / not configured'});
+ if(!adminOk(req))return res.status(401).json({error:'Mot de passe incorrect / Wrong password'});
+ next();
+}
+app.get('/api/admin/stats',requireAdmin,(req,res)=>{cleanChats();res.json({visits,announcement:process.env.SITE_ANNOUNCEMENT||'',conversations:chats.size});});
+app.get('/api/admin/chats',requireAdmin,(req,res)=>{cleanChats();res.json([...chats.values()].sort((a,b)=>b.updated-a.updated).map(pubChat));});
+app.post('/api/admin/chats/:id/reply',requireAdmin,(req,res)=>{
+ cleanChats();const c=chats.get(req.params.id);
+ if(!c)return res.status(404).json({error:'Conversation expirée / Conversation expired'});
+ const text=String((req.body||{}).text||'').trim().slice(0,2000);
+ if(!text)return res.status(400).json({error:'Texte requis / Text required'});
+ c.messages.push({from:'admin',text,at:Date.now()});c.updated=Date.now();
+ res.json(pubChat(c));
+});
+
 init().then(()=>app.listen(PORT,()=>console.log(`LIGNE 15000 on ${PORT}, db ${USE_PG?'Postgres':'SQLite'}, email ${process.env.SMTP_HOST?'SMTP':'NOT CONFIGURED'}, storage email-only (dossiers not stored)`))).catch(e=>{console.error(e);process.exit(1);});

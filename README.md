@@ -55,7 +55,17 @@ Parcours client en 4 étapes : infos → feuillets à remplir → documents → 
 - Au démarrage, le serveur vide les tables `documents` et `submissions` (purge des dossiers
   éventuellement enregistrés par une ancienne version); les tables restent ensuite vides.
 - Estimation 2025 fédéral + Québec (voir avertissement ci-dessous).
-- Admin `/admin.html` : simple avis — aucun dossier n'est conservé sur le site; tout arrive par courriel à ligne15000@outlook.com.
+- Admin `/admin.html` : avis aucun dossier conservé + compteur de visites anonyme (nombre seulement,
+  aucune IP/identité; en mémoire, persisté dans `site_counter` seulement si `DATABASE_URL` est présent —
+  sans base, il repart à zéro au redéploiement). Protégé par `ADMIN_PASSWORD`.
+- Bandeau d'annonce : variable `SITE_ANNOUNCEMENT` (vide = caché), affiché en haut du site, même texte FR/EN.
+- Clavardage en direct (bouton 💬 bas-droite) : robot à règles FR/EN qui répond **uniquement** sur
+  LIGNE 15000 (services, prix taxes incluses, Interac ligne15000@outlook.com, documents/feuillets,
+  délais, NAS/date de naissance/adresse requis au formulaire, dossiers non conservés/courriel seulement,
+  fédéral + Québec, non certifié ARC) et refuse poliment tout sujet hors contexte. Avertissement :
+  jamais de NAS dans le clavardage (un numéro type NAS est masqué et le robot avertit le client).
+  King répond lui-même comme « LIGNE 15000 » via `/admin-chat.html` (mot de passe `ADMIN_PASSWORD`).
+  Conversations en mémoire seulement, jamais en base, expiration automatique après 2 heures.
 - Soumission principale : NAS complet (9 chiffres), date de naissance et adresse complète inscrite à votre dossier gouvernemental
   (rue, ville, province, code postal) obligatoires, validation FR/EN côté client et serveur.
   Le NAS complet est transmis au préparateur par courriel uniquement; il n'est jamais
@@ -83,6 +93,9 @@ Parcours client en 4 étapes : infos → feuillets à remplir → documents → 
 - `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `SMTP_SECURE` : envoi courriel,
   **obligatoire**. Sans SMTP ou en cas d'échec d'envoi : erreur 502 au client (réessayer/contacter),
   rien n'est conservé sur le site.
+- `SITE_ANNOUNCEMENT` : texte du bandeau en haut du site (vide = aucun bandeau).
+- `ADMIN_PASSWORD` : mot de passe admin pour le compteur de visites et les réponses au clavardage
+  (`/admin-chat.html`). Sans cette variable, ces routes répondent 503.
 - `PORT` : port HTTP.
 
 ## Lancer
