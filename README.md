@@ -64,8 +64,15 @@ Parcours client en 4 étapes : infos → feuillets à remplir → documents → 
   délais, NAS/date de naissance/adresse requis au formulaire, dossiers non conservés/courriel seulement,
   fédéral + Québec, non certifié ARC) et refuse poliment tout sujet hors contexte. Avertissement :
   jamais de NAS dans le clavardage (un numéro type NAS est masqué et le robot avertit le client).
-  King répond lui-même comme « LIGNE 15000 » via `/admin-chat.html` (mot de passe `ADMIN_PASSWORD`).
-  Conversations en mémoire seulement, jamais en base, expiration automatique après 2 heures.
+  King répond lui-même comme « LIGNE 15000 » via `/admin-chat.html`, **sans taper de mot de passe** :
+  quand un client commence un clavardage ou écrit (max 1 notification par conversation par 15 minutes),
+  un courriel « LIGNE 15000 — Nouveau clavardage » est envoyé à ligne15000@outlook.com avec un aperçu
+  du message (NAS masqué) et un lien direct de réponse
+  `https://ligne15000-production.up.railway.app/admin-chat.html?token=…&conv=…`. Le jeton est signé
+  HMAC avec `ADMIN_PASSWORD` (le mot de passe n'est jamais dans le lien), valide 7 jours; la page le
+  garde en `sessionStorage` et le retire de l'URL. Le mot de passe admin reste un secours sur la page.
+  Conversations en mémoire seulement, jamais en base, expiration automatique après 2 heures — le lien
+  ne fonctionne que tant que la conversation est vivante (c'est écrit dans le courriel).
 - Soumission principale : NAS complet (9 chiffres), date de naissance et adresse complète inscrite à votre dossier gouvernemental
   (rue, ville, province, code postal) obligatoires, validation FR/EN côté client et serveur.
   Le NAS complet est transmis au préparateur par courriel uniquement; il n'est jamais
@@ -95,7 +102,10 @@ Parcours client en 4 étapes : infos → feuillets à remplir → documents → 
   rien n'est conservé sur le site.
 - `SITE_ANNOUNCEMENT` : texte du bandeau en haut du site (vide = aucun bandeau).
 - `ADMIN_PASSWORD` : mot de passe admin pour le compteur de visites et les réponses au clavardage
-  (`/admin-chat.html`). Sans cette variable, ces routes répondent 503.
+  (`/admin-chat.html`); sert aussi à signer (HMAC) le jeton du lien de réponse envoyé par courriel
+  de notification. Sans cette variable, ces routes répondent 503 et aucune notification n'est envoyée.
+- `BASE_URL` (optionnel) : domaine public utilisé dans le lien de réponse du courriel de notification
+  (défaut : `https://ligne15000-production.up.railway.app`).
 - `PORT` : port HTTP.
 
 ## Lancer

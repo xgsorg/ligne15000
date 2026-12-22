@@ -81,11 +81,14 @@ function derive(d){
  // Corporation, employer summaries and payroll are intentionally NOT added to the personal estimate.
  return{...d,payment:paymentFor(d),client_type:d.client_type||'individual',employment_income:inc,other_income:other,tax_withheld:wh,rrsp,calculated_sections:calc};
 }
+function mailTransport(){
+ const nodemailer=require('nodemailer');
+ return nodemailer.createTransport({host:process.env.SMTP_HOST,port:+(process.env.SMTP_PORT||587),secure:process.env.SMTP_SECURE==='true',auth:process.env.SMTP_USER?{user:process.env.SMTP_USER,pass:process.env.SMTP_PASS}:undefined});
+}
 async function sendEmail(d,est,files){
  if(!process.env.SMTP_HOST)return{emailed:false,reason:'smtp_not_configured'};
  try{
-  const nodemailer=require('nodemailer');
-  const t=nodemailer.createTransport({host:process.env.SMTP_HOST,port:+(process.env.SMTP_PORT||587),secure:process.env.SMTP_SECURE==='true',auth:process.env.SMTP_USER?{user:process.env.SMTP_USER,pass:process.env.SMTP_PASS}:undefined});
+  const t=mailTransport();
   const lines=[`Nouvelle demande LIGNE 15000`,`Nom: ${d.name}`,`Courriel: ${d.email}`,`Téléphone: ${d.phone||''}`,`NAS complet: ${formatSin(d.sin)}`,`Date de naissance: ${d.date_of_birth||''}`,`Adresse complète inscrite à votre dossier gouvernemental: ${d.full_address||[d.address,d.city,d.province,d.postal_code].filter(Boolean).join(', ')}`,`Province: ${d.province||''}`,`Année: ${d.tax_year||''}`,`Type de client: ${d.client_type||''}`,`Service choisi: ${d.payment.service_fr} / ${d.payment.service_en}`,`Option sommaires/paie: ${d.payment.summaries_payroll_option_fr?d.payment.summaries_payroll_option_fr+' — '+d.payment.summaries_payroll_employees_fr+' — '+d.payment.price_before_taxes.toFixed(2)+' $ + taxes = '+d.payment.starting_price.toFixed(2)+' $ taxes incluses':'(sans objet)'}`,`Prix de départ taxes incluses: ${d.payment.starting_total_taxes_included.toFixed(2)+' $ taxes incluses'}`,`Service supplémentaire accompagnement comptes gouvernementaux (Mon dossier, Mon dossier entreprise, etc.): ${d.payment.gov_account_help?'Oui — '+(d.payment.gov_account_help_addon?d.payment.gov_account_help_addon.toFixed(2)+' $ taxes incluses en supplément':'inclus comme service principal (68.98 $ taxes incluses)'):'Non'}`,`${d.payment.gov_account_help?`Comptes gouvernementaux — NAS complet: ${formatSin(d.gov_sin)} | Date de naissance: ${d.gov_date_of_birth||''} | Adresse complète inscrite à votre dossier gouvernemental: ${d.gov_full_address||''}`:'Comptes gouvernementaux — NAS/date de naissance/adresse: (service non choisi)'}`,`Montant supplémentaire exact (taxes incluses, tel qu'inscrit): ${d.payment.custom_amount?d.payment.custom_amount.toFixed(2)+' $':'(aucun)'}${d.payment.custom_amount_reason?' — Raison: '+d.payment.custom_amount_reason:''}${d.payment.custom_amount_year?' — Année concernée: '+d.payment.custom_amount_year:''}`,`Total final taxes incluses: ${d.payment.final_total_taxes_included.toFixed(2)+' $ taxes incluses'}`,`Montant exact à envoyer par Interac: ${d.payment.amount_to_send_interac.toFixed(2)+' $ taxes incluses'}`,`Paiement: Interac à ${d.payment.interac_email} (dépôt automatique), note = nom complet + service + raison/année du montant supplémentaire`,`Règle: ${d.payment.rule}`,'','Feuillets et sections entreprise/corporation/sommaires:',JSON.stringify(d.calculated_sections||{},null,2),'','Feuillets remplis:',JSON.stringify(d.slips||{},null,2),'','Estimation:',JSON.stringify(est,null,2),'',`Notes: ${d.notes||''}`,`Documents joints: ${files.length}`];
   await t.sendMail({from:process.env.SMTP_FROM||process.env.SMTP_USER||PREPARER_EMAIL,to:PREPARER_EMAIL,replyTo:d.email,subject:`LIGNE 15000 — ${d.name} (${d.payment.service_fr}, ${d.tax_year||''})`,text:lines.join('\n'),attachments:files.map(f=>({filename:f.originalname,content:f.buffer,contentType:f.mimetype}))});
   return{emailed:true};
@@ -111,8 +114,7 @@ app.post('/api/submissions',upload.array('documents',20),async(req,res)=>{
 async function sendDocumentEmail(d,files){
  if(!process.env.SMTP_HOST)return{emailed:false,reason:'smtp_not_configured'};
  try{
-  const nodemailer=require('nodemailer');
-  const t=nodemailer.createTransport({host:process.env.SMTP_HOST,port:+(process.env.SMTP_PORT||587),secure:process.env.SMTP_SECURE==='true',auth:process.env.SMTP_USER?{user:process.env.SMTP_USER,pass:process.env.SMTP_PASS}:undefined});
+  const t=mailTransport();
   const lines=[`Document(s) supplémentaire(s) — LIGNE 15000 (envoi direct, aucun service/paiement)`,`Nom: ${d.name||'(non indiqué)'}`,`Courriel: ${d.email||'(non indiqué)'}`,`Note: ${d.note||'(aucune)'}`,`Documents joints: ${files.length}`];
   await t.sendMail({from:process.env.SMTP_FROM||process.env.SMTP_USER||PREPARER_EMAIL,to:PREPARER_EMAIL,replyTo:d.email||undefined,subject:`LIGNE 15000 — Document supplémentaire${d.name?' — '+d.name:''}`,text:lines.join('\n'),attachments:files.map(f=>({filename:f.originalname,content:f.buffer,contentType:f.mimetype}))});
   return{emailed:true};
@@ -137,6 +139,50 @@ app.post('/api/document-send',upload.array('documents',20),async(req,res)=>{
 const chats=new Map(),CHAT_TTL=2*60*60*1000;
 function cleanChats(){const now=Date.now();for(const[id,c]of chats)if(now-c.updated>CHAT_TTL)chats.delete(id);}
 setInterval(cleanChats,5*60*1000).unref();
+// King is notified by email and replies from a direct link — no admin password
+// to type. The link carries an HMAC token signed with ADMIN_PASSWORD (the
+// password itself is never in the link), valid 7 days. Conversations still
+// live in memory only and expire 2 hours after the last message, so the link
+// only works while the conversation is alive.
+const CHAT_NOTIFY_INTERVAL=15*60*1000,ADMIN_TOKEN_TTL=7*24*60*60*1000;
+const SITE_URL=(process.env.BASE_URL||'https://ligne15000-production.up.railway.app').replace(/\/+$/,'');
+const b64url=b=>Buffer.from(b).toString('base64url');
+function makeAdminToken(){
+ const pw=process.env.ADMIN_PASSWORD;if(!pw)return null;
+ const payload=b64url(JSON.stringify({scope:'admin-chat',exp:Date.now()+ADMIN_TOKEN_TTL}));
+ const sig=crypto.createHmac('sha256',pw).update(payload).digest('base64url');
+ return payload+'.'+sig;
+}
+function verifyAdminToken(token){
+ const pw=process.env.ADMIN_PASSWORD;if(!pw||!token)return false;
+ const parts=String(token).split('.');if(parts.length!==2)return false;
+ const expected=crypto.createHmac('sha256',pw).update(parts[0]).digest('base64url');
+ const a=Buffer.from(parts[1]),b=Buffer.from(expected);
+ if(a.length!==b.length||!crypto.timingSafeEqual(a,b))return false;
+ try{const p=JSON.parse(Buffer.from(parts[0],'base64url').toString('utf8'));
+  return p.scope==='admin-chat'&&typeof p.exp==='number'&&p.exp>Date.now();}catch(e){return false;}
+}
+// At most one notification email per conversation per 15 minutes. The preview
+// is the already-masked message (SIN-like numbers replaced with ***).
+async function notifyChat(c,safeMessage,isNew){
+ if(!process.env.SMTP_HOST||!process.env.ADMIN_PASSWORD)return false;
+ const now=Date.now();
+ if(c.lastNotifiedAt&&now-c.lastNotifiedAt<CHAT_NOTIFY_INTERVAL)return false;
+ const previous=c.lastNotifiedAt||0;
+ c.lastNotifiedAt=now; // claim the slot before awaiting, so bursts send once
+ try{
+  const link=`${SITE_URL}/admin-chat.html?token=${encodeURIComponent(makeAdminToken())}&conv=${encodeURIComponent(c.id)}`;
+  const lines=[
+   isNew?'Un client vient de commencer un clavardage sur LIGNE 15000.':'Un client a écrit dans le clavardage LIGNE 15000.',
+   '','Message du client :',String(safeMessage).slice(0,500),'',
+   'Le robot a déjà répondu. Pour répondre toi-même comme LIGNE 15000, quand tu veux et sans mot de passe, clique ici :',
+   link,'',
+   'Attention : la conversation est en mémoire seulement et expire 2 heures après le dernier message — le lien fonctionne tant que la conversation est vivante (le lien lui-même est valide 7 jours).'
+  ];
+  await mailTransport().sendMail({from:process.env.SMTP_FROM||process.env.SMTP_USER||PREPARER_EMAIL,to:PREPARER_EMAIL,subject:'LIGNE 15000 — Nouveau clavardage',text:lines.join('\n')});
+  return true;
+ }catch(e){console.error('chat notify',e.message);c.lastNotifiedAt=previous;return false;}
+}
 const norm=t=>String(t||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
 const has=(t,...ws)=>ws.some(w=>t.includes(w));
 function robotReply(raw,lang){
@@ -218,24 +264,32 @@ const pubChat=c=>({id:c.id,created:c.created,updated:c.updated,messages:c.messag
 app.post('/api/chat',(req,res)=>{
  const message=String((req.body||{}).message||'').trim().slice(0,1000);
  if(!message)return res.status(400).json({error:'Message requis / Message required'});
- const c=getChat((req.body||{}).session_id);
+ const sessionId=(req.body||{}).session_id;
+ cleanChats();
+ const isNew=!(sessionId&&chats.has(sessionId));
+ const c=getChat(sessionId);
  const safe=message.replace(/\d[\d -]{7,}\d/g,'***'); // never keep a SIN-like number in chat memory
  c.messages.push({from:'client',text:safe,at:Date.now()});
  const reply=robotReply(message,(req.body||{}).lang);
  c.messages.push({from:'robot',text:reply,at:Date.now()});
  c.updated=Date.now();
+ notifyChat(c,safe,isNew).catch(()=>{}); // email King a reply link; never block the client
  res.json({session_id:c.id,reply,messages:c.messages});
 });
 app.get('/api/chat/:id',(req,res)=>{cleanChats();const c=chats.get(req.params.id);if(!c)return res.status(404).json({error:'Conversation expirée / Conversation expired'});res.json(pubChat(c));});
 function adminOk(req){
  const pw=process.env.ADMIN_PASSWORD;if(!pw)return false;
+ // Direct reply link from the notification email: HMAC token, no password typed.
+ const bearer=String(req.headers.authorization||'').replace(/^Bearer\s+/i,'');
+ const token=req.headers['x-admin-token']||bearer||(req.body||{}).token||(req.query||{}).token;
+ if(token&&verifyAdminToken(token))return true;
  const given=String(req.headers['x-admin-password']||(req.body||{}).password||'');
  const a=Buffer.from(given),b=Buffer.from(pw);
  return a.length===b.length&&crypto.timingSafeEqual(a,b);
 }
 function requireAdmin(req,res,next){
  if(!process.env.ADMIN_PASSWORD)return res.status(503).json({error:'ADMIN_PASSWORD non configuré / not configured'});
- if(!adminOk(req))return res.status(401).json({error:'Mot de passe incorrect / Wrong password'});
+ if(!adminOk(req))return res.status(401).json({error:'Lien expiré ou mot de passe incorrect / Expired link or wrong password'});
  next();
 }
 app.get('/api/admin/stats',requireAdmin,(req,res)=>{cleanChats();res.json({visits,announcement:process.env.SITE_ANNOUNCEMENT||'',conversations:chats.size});});
