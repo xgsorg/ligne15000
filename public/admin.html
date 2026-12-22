@@ -2,4 +2,18 @@
 <div class="topbar"><div class="topbar-in"><div class="logo">LIGNE <span>15000</span></div><span>Admin</span></div></div>
 <main style="margin-top:24px"><section class="card"><h2>Aucun dossier conservé sur le site</h2>
 <p>Les dossiers et documents des clients ne sont pas enregistrés sur ce site : ils sont envoyés par courriel uniquement à <b>ligne15000@outlook.com</b>. Consultez cette boîte courriel pour traiter les demandes, puis supprimez chaque dossier une fois terminé.</p>
-</section></main></body></html>
+<h3>Visites du site</h3>
+<p>Compteur anonyme (nombre seulement, aucune identité) : <b id="visits">entrez le mot de passe admin</b></p>
+<div style="display:flex;gap:8px;flex-wrap:wrap"><input type="password" id="pw" placeholder="Mot de passe admin" autocomplete="current-password" style="flex:1;min-width:200px"><button class="btn" id="checkBtn">Voir les visites</button></div>
+<p id="err" style="color:#b91c1c;font-weight:700"></p>
+<p style="margin-top:18px"><a class="btn" href="/admin-chat.html">💬 Clavardage en direct (répondre aux clients)</a></p>
+</section></main>
+<script>
+document.getElementById('checkBtn').onclick=async()=>{
+ const pw=document.getElementById('pw').value;
+ try{const r=await fetch('/api/admin/stats',{headers:{'x-admin-password':pw}});const d=await r.json();
+ if(!r.ok)throw new Error(d.error||r.status);
+ document.getElementById('visits').textContent=d.visits+' visite(s)';document.getElementById('err').textContent='';
+ }catch(e){document.getElementById('err').textContent=e.message;}
+};
+</script></body></html>

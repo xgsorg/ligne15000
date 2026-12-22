@@ -1,0 +1,35 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Clavardage admin — LIGNE 15000</title><link rel="stylesheet" href="/style.css">
+<style>.ac-grid{display:grid;grid-template-columns:280px 1fr;gap:16px}@media(max-width:720px){.ac-grid{grid-template-columns:1fr}}
+.ac-list button{display:block;width:100%;text-align:left;background:#fbfdff;border:1.5px solid #dbe4f0;border-radius:12px;padding:12px;margin-bottom:8px;cursor:pointer;font:inherit}
+.ac-list button.on{border-color:#0e9f6e;background:#eafaf2}.ac-msgs{display:flex;flex-direction:column;gap:8px;max-height:50vh;overflow-y:auto;padding:6px 0}
+.ac-row{display:flex;gap:8px;margin-top:12px}.ac-row input{flex:1}</style></head><body>
+<div class="topbar"><div class="topbar-in"><div class="logo">LIGNE <span>15000</span></div><span>Clavardage admin</span></div></div>
+<main style="margin-top:24px">
+<section class="card" id="loginCard"><h2>Mot de passe admin</h2>
+<p>Répondez aux clients comme <b>LIGNE 15000</b>. Les conversations sont en mémoire seulement et expirent après 2 heures — aucun dossier, aucun NAS ici.</p>
+<div class="ac-row"><input type="password" id="pw" placeholder="Mot de passe admin" autocomplete="current-password"><button class="btn" id="loginBtn">Entrer</button></div>
+<p id="loginErr" style="color:#b91c1c;font-weight:700"></p></section>
+<section class="card" id="panel" hidden>
+<p><b>Visites du site (compteur anonyme) :</b> <span id="visits">—</span> · <b>Conversations actives :</b> <span id="convCount">—</span></p>
+<div class="ac-grid"><div class="ac-list" id="list"></div>
+<div><div class="ac-msgs" id="msgs"><p>Choisissez une conversation à gauche.</p></div>
+<div class="ac-row"><input id="reply" maxlength="2000" placeholder="Votre réponse (affichée comme LIGNE 15000)…"><button class="btn" id="sendBtn">Envoyer</button></div>
+</div></div></section></main>
+<script>
+let pw='',chats=[],current=null;
+const $=id=>document.getElementById(id),esc=s=>String(s).replace(/[<>&"]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'}[c]));
+async function api(path,opts={}){const r=await fetch(path,{...opts,headers:{'Content-Type':'application/json','x-admin-password':pw,...(opts.headers||{})}});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||r.status);return d;}
+async function refresh(){
+ const st=await api('/api/admin/stats');$('visits').textContent=st.visits;$('convCount').textContent=st.conversations;
+ chats=await api('/api/admin/chats');
+ $('list').innerHTML=chats.length?chats.map(c=>{const last=c.messages[c.messages.length-1];return `<button data-id="${c.id}" class="${c.id===current?'on':''}"><b>${new Date(c.updated).toLocaleTimeString('fr-CA')}</b> · ${c.messages.length} message(s)<br>${esc(last?last.text.slice(0,70):'')}</button>`;}).join(''):'<p>Aucune conversation pour le moment.</p>';
+ document.querySelectorAll('#list button').forEach(b=>b.onclick=()=>{current=b.dataset.id;refresh();});
+ const c=chats.find(x=>x.id===current);
+ if(c)$('msgs').innerHTML=c.messages.map(m=>`<div class="chat-msg ${m.from==='client'?'them':'me'}"><b>${m.from==='client'?'Client':m.from==='admin'?'LIGNE 15000 (vous)':'LIGNE 15000 (robot)'}</b><br>${esc(m.text)}</div>`).join('');
+}
+$('loginBtn').onclick=async()=>{pw=$('pw').value;try{await refresh();$('loginCard').hidden=true;$('panel').hidden=false;setInterval(()=>refresh().catch(()=>{}),3000);}catch(e){$('loginErr').textContent=e.message;}};
+$('pw').onkeydown=e=>{if(e.key==='Enter')$('loginBtn').click();};
+async function send(){const text=$('reply').value.trim();if(!text||!current)return;$('reply').value='';await api('/api/admin/chats/'+current+'/reply',{method:'POST',body:JSON.stringify({text})});refresh();}
+$('sendBtn').onclick=()=>send().catch(e=>alert(e.message));
+$('reply').onkeydown=e=>{if(e.key==='Enter')send().catch(err=>alert(err.message));};
+</script></body></html>
