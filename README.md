@@ -19,6 +19,14 @@ Parcours client en 4 étapes : infos → feuillets à remplir → documents → 
 - Service supplémentaire en ligne : accompagnement ouverture de comptes gouvernementaux (Mon dossier,
   Mon dossier entreprise, etc.) 60 $ + taxes = 68,98 $ taxes incluses; carte de prix + case à cocher
   (`gov_account_help`) ajoutée au total Interac, visible au courriel. Le client saisit ses mots de passe lui-même.
+- Nouveaux services (prix de départ taxes incluses, TPS 5 % + TVQ 9,975 %) : consultation 30 minutes
+  75 $ + taxes = 86,23 $ (`consultation_30`, heure confirmée après paiement); comptabilité mensuelle
+  dès 195 $/mois + taxes = 224,20 $/mois (`monthly_bookkeeping`, premier mois payé avec l'envoi,
+  rattrapage/paie/T2/TPS-TVQ non inclus sauf payés); incorporation fédérale ou Québec dès 395 $ + taxes
+  = 454,15 $ (`incorporation`, frais gouvernementaux en sus payés avant le dépôt, convention entre
+  actionnaires et avis juridique non inclus). Cartes de prix FR/EN, sections de formulaire dédiées
+  (groupe « Consultation, comptabilité et incorporation », cochées automatiquement au choix du service),
+  prix/détail dans le courriel au préparateur, réponses du robot et FAQ.
 - Paiement Interac à ligne15000@outlook.com (dépôt automatique), note = nom complet + service. Le paiement
   doit accompagner les documents; le travail commence le jour de sa réception et seuls les services payés
   sont effectués. Confirmation obligatoire de cette règle avant l’envoi.
