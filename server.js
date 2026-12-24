@@ -1,6 +1,7 @@
 'use strict';
 const express=require('express'),fs=require('fs'),path=require('path'),multer=require('multer'),crypto=require('crypto');
 const {estimate}=require('./tax');
+const adminDb=require('./admin-db').createAdminDb({site:'LIGNE 15000',dbUrl:process.env.LIGNE15000_DATABASE_URL||process.env.DATABASE_URL||''});adminDb.init();
 const app=express(),PORT=process.env.PORT||3000;
 app.set('trust proxy',false); // Client IPs are never read, logged, stored, or emailed.
 const PREPARER_EMAIL='ligne15000@outlook.com'; // Dossiers are emailed here only; never stored in the site database.
@@ -201,7 +202,7 @@ async function init(){
  if(rows[0])visits=Math.max(visits,Number(rows[0].count)||0);
 }
 let visits=0;
-function incrementVisit(){visits++;if(USE_PG)q('UPDATE site_counter SET count=? WHERE id=1',[visits]).catch(()=>{});}
+function incrementVisit(){visits++;adminDb.incVisit();if(USE_PG)q('UPDATE site_counter SET count=? WHERE id=1',[visits]).catch(()=>{});}
 const upload=multer({storage:multer.memoryStorage(),limits:{fileSize:10*1024*1024,files:20,fields:20,fieldSize:256*1024,parts:45}});
 const ALLOWED_UPLOAD_EXT=new Set(['pdf','jpg','jpeg','png','gif','webp','heic','heif','xlsx','xls','csv','doc','docx','txt']);
 const DANGEROUS_EXT=new Set(['exe','dll','bat','cmd','sh','bash','ps1','vbs','js','mjs','jar','msi','com','scr','html','htm','svg','xml','php','asp','aspx','jsp','py','rb','pl','zip','rar','7z','xlsm','docm','pptm','hta','lnk','reg','wsf','cpl','inf']);
@@ -775,7 +776,9 @@ app.post('/api/submissions',rateLimit('submission',10,15*60*1000),uploadDocs,asy
  const files=req.files||[];
  const mail=await sendEmail(d,est,files);
  if(!mail.emailed)return res.status(502).json(EMAIL_FAIL);
- res.json({ok:true,payment:d.payment,estimate:est,documents:files.length,emailed:true,stored:false,message:'Demande envoyée par courriel au préparateur. Elle n\'est pas conservée sur le site. / Request emailed to the preparer. It is not stored on this site.'});
+ const payRef='LIGNE15000-'+Date.now().toString(36).toUpperCase()+'-'+Math.random().toString(36).slice(2,6).toUpperCase();
+ await adminDb.recordPayment({reference:payRef,email:d.email,name:d.name,items:d.payment.service_fr+(d.payment.custom_amount?' + montant libre '+d.payment.custom_amount.toFixed(2)+' $':''),totalCents:Math.round(d.payment.final_total_taxes_included*100),currency:'CAD',status:'pending',kind:d.selected_service==='monthly_bookkeeping'?'subscription':'payment'});
+ res.json({ok:true,payment:d.payment,payment_reference:payRef,estimate:est,documents:files.length,emailed:true,stored:false,dossier_stored:false,payment_recorded:true,message:'Demande envoyée par courriel au préparateur. Elle n\'est pas conservée sur le site. / Request emailed to the preparer. It is not stored on this site.'});
 });
 
 async function sendDocumentEmail(d,files){
@@ -994,7 +997,10 @@ function requireAdmin(req,res,next){
  adminFails.delete(key);
  next();
 }
-app.get('/api/admin/stats',requireAdmin,(req,res)=>{cleanChats();res.json({visits,announcement:process.env.SITE_ANNOUNCEMENT||'',conversations:chats.size});});
+const adminStatsHandler=async(req,res)=>{cleanChats();const st=await adminDb.stats();res.json({...st,visits:Math.max(visits,st.visits),announcement:process.env.SITE_ANNOUNCEMENT||'',conversations:chats.size});};
+app.get('/api/admin/stats',requireAdmin,adminStatsHandler);
+app.post('/api/admin/stats',requireAdmin,adminStatsHandler);
+app.get('/admin-stats',(req,res)=>res.sendFile(path.join(__dirname,'public','admin-stats.html')));
 app.get('/api/admin/chats',requireAdmin,(req,res)=>{cleanChats();res.json([...chats.values()].sort((a,b)=>b.updated-a.updated).map(pubChat));});
 app.post('/api/admin/chats/:id/reply',requireAdmin,(req,res)=>{
  cleanChats();const c=chats.get(req.params.id);
