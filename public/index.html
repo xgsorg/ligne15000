@@ -21,7 +21,7 @@
 <p data-i="paymentRule">Le paiement doit être fait en même temps que la soumission des documents. Le travail commence le jour où le paiement est reçu. Seuls les services payés seront effectués — pas plus, pas moins.</p>
 <p><span data-i="interacLabel">Virement Interac (dépôt automatique) :</span> <a href="mailto:ligne15000@outlook.com"><b>ligne15000@outlook.com</b></a><br><span data-i="interacNote">Dans le message du virement, inscrivez votre nom complet et le service choisi.</span></p>
 </div>
-<div class="price-grid" id="priceGrid"></div>
+<div class="payment-rule" id="stripePay"><h3>💳 Autre option : payer par Stripe</h3><p>Le virement Interac ci-dessus reste l'option recommandée en premier. Sinon, entrez le montant exact à payer (taxes incluses) et payez en ligne par Stripe.</p><label>Montant exact ($ CAD, taxes incluses)<input id="stripeAmount" type="number" min="1" step="0.01" inputmode="decimal"></label><label>Raison du paiement<input id="stripeReason" type="text" maxlength="200" placeholder="Ex. : préparation d'impôts LIGNE 15000"></label><button type="button" id="stripePayBtn">Payer par Stripe</button><p id="stripeMsg" aria-live="polite"></p></div><div class="price-grid" id="priceGrid"></div>
 <div class="extras-head"><p class="eyebrow" data-i="extrasEyebrow">Services supplémentaires</p><h3 data-i="extrasTitle">Ajoutez seulement ce dont vous avez besoin</h3><p data-i="extrasSub">Ces suppléments s'ajoutent à votre service principal, taxes incluses. Rien n'est ajouté sans votre choix.</p></div>
 <div class="extras-grid">
 <article class="price-card extra-card" id="govCard"><span class="extra-badge" data-i="addonBadge">Supplément en ligne</span><h3 data-i="govCardTitle">Accompagnement ouverture de comptes gouvernementaux</h3><div class="price">+68,98&nbsp;$<small data-i="govCardPrice">60 $ + taxes · taxes incluses</small></div><ul><li data-i="govItem1">Accompagnement en ligne, étape par étape</li><li data-i="govItem2">Mon dossier (ARC), Mon dossier entreprise et autres comptes gouvernementaux</li><li data-i="govItem3">Vous saisissez vous-même vos mots de passe — ne les partagez jamais</li></ul><div class="extra-fields" id="govIdentityFields">
@@ -135,4 +135,4 @@
 <div class="bank-grid" id="bankGrid"></div>
 <p class="interac-foot" data-i="interacFoot">Vous n'avez pas à compléter le formulaire pour envoyer ce montant. Gardez votre confirmation de virement.</p>
 </div></div>
-<script src="/app.js"></script><script src="/chat.js"></script></body></html>
+<script src="/app.js"></script><script src="/chat.js"></script><script src="/stripe.js"></script></body></html>
