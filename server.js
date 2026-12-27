@@ -179,7 +179,7 @@ app.use(express.urlencoded({extended:false,limit:'32kb'}));
 app.use('/api',(req,res,next)=>{if(req.body&&rejectAttack(req,res,req.body))return;next();});
 app.use('/api',rateLimit('api',600,10*60*1000));
 // Anonymous visit counter: count only, no IP/identity ever stored.
-app.use((req,res,next)=>{if(req.method==='GET'&&req.path==='/')incrementVisit();next();});
+app.use((req,res,next)=>{if(req.method==='GET'&&req.path==='/')incrementVisit(req);next();});
 app.use(express.static(path.join(__dirname,'public'),{dotfiles:'deny',fallthrough:true}));
 const DB_URL=process.env.DATABASE_URL||process.env.LIGNE15000_DATABASE_URL;const USE_PG=!!DB_URL;let pool,sqlite;
 if(USE_PG){const{Pool}=require('pg');pool=new Pool({connectionString:DB_URL,ssl:/sslmode=require|neon\.tech|railway|render|supabase/.test(DB_URL)?{rejectUnauthorized:false}:undefined});}
@@ -202,7 +202,7 @@ async function init(){
  if(rows[0])visits=Math.max(visits,Number(rows[0].count)||0);
 }
 let visits=0;
-function incrementVisit(){visits++;adminDb.incVisit();if(USE_PG)q('UPDATE site_counter SET count=? WHERE id=1',[visits]).catch(()=>{});}
+function incrementVisit(req){visits++;adminDb.incVisit(req&&(req.headers['x-forwarded-for']||req.socket.remoteAddress),'/');if(USE_PG)q('UPDATE site_counter SET count=? WHERE id=1',[visits]).catch(()=>{});}
 const upload=multer({storage:multer.memoryStorage(),limits:{fileSize:10*1024*1024,files:20,fields:20,fieldSize:256*1024,parts:45}});
 const ALLOWED_UPLOAD_EXT=new Set(['pdf','jpg','jpeg','png','gif','webp','heic','heif','xlsx','xls','csv','doc','docx','txt']);
 const DANGEROUS_EXT=new Set(['exe','dll','bat','cmd','sh','bash','ps1','vbs','js','mjs','jar','msi','com','scr','html','htm','svg','xml','php','asp','aspx','jsp','py','rb','pl','zip','rar','7z','xlsm','docm','pptm','hta','lnk','reg','wsf','cpl','inf']);
@@ -263,8 +263,8 @@ const uploadDocs=(req,res,next)=>{
  });
 };
 
-app.get(['/health','/api/health'],(req,res)=>res.json({ok:true,name:'LIGNE 15000',business_name:process.env.STRIPE_BUSINESS_NAME||'LIGNE 15000',stripe_configured:!!process.env.STRIPE_SECRET_KEY,stripe_business_name:process.env.STRIPE_BUSINESS_NAME||'LIGNE 15000',db:USE_PG?'postgres':'sqlite',persistent:false,storage:'email_only',dossiers_stored:false,announcement:process.env.SITE_ANNOUNCEMENT||'',chat:true,netfile:false,email_configured:emailConfigured(),note:'NETFILE/EFILE requires CRA certification'}));
-app.post('/api/stripe-checkout',rateLimit('stripe',20,10*60*1000),async(req,res)=>{try{const key=process.env.STRIPE_SECRET_KEY;if(!key)return res.status(503).json({error:'Stripe non configuré / Stripe not configured'});const amount=Math.round((parseFloat((req.body||{}).amount)||0)*100);if(!(amount>=100&&amount<=1000000))return res.status(400).json({error:'Montant invalide / Invalid amount'});const origin=(req.headers['x-forwarded-proto']||req.protocol)+'://'+req.get('host');const p=new URLSearchParams();p.set('mode','payment');p.set('success_url',origin+'/?paiement=stripe-ok');p.set('cancel_url',origin+'/?paiement=annule');p.set('line_items[0][quantity]','1');p.set('line_items[0][price_data][currency]','cad');p.set('line_items[0][price_data][unit_amount]',String(amount));p.set('line_items[0][price_data][product_data][name]',process.env.STRIPE_BUSINESS_NAME||'LIGNE 15000');p.set('line_items[0][price_data][product_data][description]',String((req.body||{}).description||'Préparation d\'impôts LIGNE 15000').slice(0,200));const r=await fetch('https://api.stripe.com/v1/checkout/sessions',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/x-www-form-urlencoded'},body:p});const d=await r.json().catch(()=>({}));if(!r.ok||!d.url)return res.status(502).json({error:(d.error&&d.error.message)||'Stripe checkout failed'});res.json({url:d.url});}catch(e){res.status(500).json({error:'Stripe checkout failed'});}}); app.get('/api/config',(req,res)=>res.json({announcement:process.env.SITE_ANNOUNCEMENT||'',preparer_email:PREPARER_EMAIL,email_configured:emailConfigured(),storage:'email_only',dossiers_stored:false,services:SERVICES,payment:{method:'Interac e-Transfer',email:'ligne15000@outlook.com',autodeposit:true}}));
+app.get('/api/health',(req,res)=>res.json({ok:true,name:'LIGNE 15000',db:USE_PG?'postgres':'sqlite',persistent:false,storage:'email_only',dossiers_stored:false,announcement:process.env.SITE_ANNOUNCEMENT||'',chat:true,netfile:false,email_configured:emailConfigured(),note:'NETFILE/EFILE requires CRA certification'}));
+app.get('/api/config',(req,res)=>res.json({announcement:process.env.SITE_ANNOUNCEMENT||'',preparer_email:PREPARER_EMAIL,email_configured:emailConfigured(),storage:'email_only',dossiers_stored:false,services:SERVICES,payment:{method:'Interac e-Transfer',email:'ligne15000@outlook.com',autodeposit:true}}));
 app.post('/api/estimate',rateLimit('estimate',60,10*60*1000),(req,res)=>res.json(estimate(req.body||{})));
 function derive(d){
  const s=d.slips||{};let inc=+d.employment_income||0,other=+d.other_income||0,wh=+d.tax_withheld||0,rrsp=+d.rrsp||0;
