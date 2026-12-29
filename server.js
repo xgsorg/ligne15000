@@ -415,7 +415,7 @@ function buildHtmlEmail(subject,text,attachments,skipped){
  const when=new Date().toLocaleString('fr-CA',{timeZone:'America/Toronto',dateStyle:'full',timeStyle:'short'});
  let body='';
  body+=renderEmailSection('👤 Client',client);
- body+=renderEmailSection('🏦 Service et paiement Interac',payment);
+ body+=renderEmailSection('💳 Service et paiement',payment);
  body+=renderEmailSection('📋 Détails',details);
  for(const s of extraSections)body+=renderEmailSection('🧾 '+s.title,s.rows);
  body+=renderEmailSection('📎 Documents',docRows);
@@ -910,8 +910,8 @@ function robotReply(raw,lang){
   return price("Prix taxes incluses (TPS 5 % + TVQ 9,975 %) : Particulier dès 109,23 $, Couple dès 172,46 $, Étudiant dès 86,23 $, Travailleur autonome dès 212,70 $, Locatif +103,48 $/immeuble, Corporation inactive dès 281,69 $, Corporation active dès 914,05 $, TPS/TVQ dès 114,98 $, Sommaires/paie 339,18 $ / 684,10 $ / 1 144,00 $, Consultation 30 min 86,23 $, Comptabilité mensuelle dès 224,20 $/mois, Incorporation dès 454,15 $ (frais gouvernementaux en sus).",
                "Prices taxes included (GST 5% + QST 9.975%): Individual from $109.23, Couple from $172.46, Student from $86.23, Self-employed from $212.70, Rental +$103.48/property, Inactive corporation from $281.69, Active corporation from $914.05, GST/QST from $114.98, Summaries/payroll $339.18 / $684.10 / $1,144.00, 30-min consultation $86.23, Monthly bookkeeping from $224.20/month, Incorporation from $454.15 (government fees extra).");
  if(has(t,'interac','payer','paiement','payment','pay ','virement','e-transfer','etransfer','carte','credit','debit','visa','mastercard','paypal'))
-  return price("Paiement uniquement par virement Interac (dépôt automatique) à ligne15000@outlook.com, en même temps que l'envoi des documents. Inscrivez votre nom complet et le service choisi dans le message du virement. Le travail commence le jour où le paiement est reçu; seuls les services payés sont effectués.",
-               "Payment is by Interac e-Transfer only (autodeposit) to ligne15000@outlook.com, at the same time as you send your documents. Put your full name and chosen service in the transfer message. Work starts the day payment is received; only paid services are provided.");
+  return price("Paiement par virement Interac (dépôt automatique) à ligne15000@outlook.com, en même temps que l'envoi des documents. Inscrivez votre nom complet et le service choisi dans le message du virement. Le travail commence le jour où le paiement est reçu; seuls les services payés sont effectués.",
+               "Payment by Interac e-Transfer (autodeposit) to ligne15000@outlook.com, at the same time as you send your documents. Put your full name and chosen service in the transfer message. Work starts the day payment is received; only paid services are provided.");
  if(has(t,'feuillet','slip','t4','rl-1','rl1','rl-31','t5','reer','rrsp'))
   return price("Feuillets acceptés sur le site : T4, RL-1, T4A, RL-31, T5/RL-3, garderie (RL-24), médical, scolarité (T2202/RL-8), REER, plus T2125, TPS/TVQ, T2, sommaires d'employeur, paie, T776 et gains en capital. Vous pouvez les remplir ou téléverser une photo/PDF.",
                "Slips accepted on the site: T4, RL-1, T4A, RL-31, T5/RL-3, childcare (RL-24), medical, tuition (T2202/RL-8), RRSP, plus T2125, GST/QST, T2, employer summaries, payroll, T776 and capital gains. Fill them in or upload a photo/PDF.");
