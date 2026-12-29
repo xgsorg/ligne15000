@@ -17,12 +17,12 @@
 <section class="card pricing" id="pricing">
 <div class="pricing-head"><div><p class="eyebrow" data-i="pricingEyebrow">Tarifs transparents</p><h2 data-i="pricingTitle">Choisissez votre service</h2><p data-i="pricingSub">Prix de départ en dollars canadiens, taxes incluses (TPS 5 % + TVQ 9,975 %). Le prix final peut varier selon la complexité du dossier.</p></div><div class="tax-note" data-i="plusTaxes">Taxes incluses</div></div>
 <div class="payment-rule" role="note">
-<h3 data-i="paymentTitle">🏦 Paiement par Interac requis avec l'envoi des documents</h3>
+<h3 data-i="paymentTitle">💳 Paiement requis avec l'envoi des documents</h3>
 <p data-i="paymentRule">Le paiement doit être fait en même temps que la soumission des documents. Le travail commence le jour où le paiement est reçu. Seuls les services payés seront effectués — pas plus, pas moins.</p>
 <p><span data-i="interacLabel">Virement Interac (dépôt automatique) :</span> <a href="mailto:ligne15000@outlook.com"><b>ligne15000@outlook.com</b></a><br><span data-i="interacNote">Dans le message du virement, inscrivez votre nom complet et le service choisi.</span></p>
 </div>
-<div class="price-grid" id="priceGrid"></div>
-<div class="extras-head"><p class="eyebrow" data-i="extrasEyebrow">Services supplémentaires</p><h3 data-i="extrasTitle">Ajoutez seulement ce dont vous avez besoin</h3><p data-i="extrasSub">Ces suppléments s'ajoutent à votre service principal, taxes incluses. Rien n'est ajouté sans votre choix.</p></div>
+<div id="stripePay" style="background:#635bff;color:#fff;border-radius:12px;padding:16px;margin:14px 0"><h3 style="margin:0 0 6px" data-i="stripeTitle">💳 Payer par carte (Stripe)</h3><p style="margin:0 0 10px;opacity:.92" data-i="stripeHelp">Vous pouvez aussi payer par carte de crédit ou débit, de façon sécurisée via Stripe. Choisissez d'abord votre service ci-dessous, puis cliquez ici : le montant exact (taxes incluses) sera facturé.</p><button type="button" id="stripeBtn" style="background:#fff;color:#635bff;border:0;border-radius:8px;padding:12px 20px;font-weight:700;font-size:1rem;cursor:pointer" data-i="stripeBtn">Payer par carte avec Stripe</button><p id="stripeMsg" style="margin:10px 0 0;font-weight:600"></p></div><div class="price-grid" id="priceGrid"></div>
+<div class="price-grid" id="priceGrid"></div><div class="extras-head"><p class="eyebrow" data-i="extrasEyebrow">Services supplémentaires</p><h3 data-i="extrasTitle">Ajoutez seulement ce dont vous avez besoin</h3><p data-i="extrasSub">Ces suppléments s'ajoutent à votre service principal, taxes incluses. Rien n'est ajouté sans votre choix.</p></div>
 <div class="extras-grid">
 <article class="price-card extra-card" id="govCard"><span class="extra-badge" data-i="addonBadge">Supplément en ligne</span><h3 data-i="govCardTitle">Accompagnement ouverture de comptes gouvernementaux</h3><div class="price">+68,98&nbsp;$<small data-i="govCardPrice">60 $ + taxes · taxes incluses</small></div><ul><li data-i="govItem1">Accompagnement en ligne, étape par étape</li><li data-i="govItem2">Mon dossier (ARC), Mon dossier entreprise et autres comptes gouvernementaux</li><li data-i="govItem3">Vous saisissez vous-même vos mots de passe — ne les partagez jamais</li></ul><div class="extra-fields" id="govIdentityFields">
 <p class="extra-help" style="flex:none;margin:0"><b data-i="govIdentityTitle">Informations requises si ce service est choisi *</b><br><span data-i="govIdentityHelp">NAS complet, date de naissance et adresse complète inscrite à votre dossier gouvernemental obligatoires pour l'ouverture des comptes gouvernementaux.</span></p>
@@ -72,7 +72,7 @@
 <div class="page" id="p4" hidden><h2 data-i="p4t">Vérification et envoi</h2>
 <label><span data-i="notes">Notes pour votre préparateur</span><textarea name="notes" rows="3"></textarea></label>
 <div id="review"></div>
-<div class="payment-rule compact"><h3 data-i="paymentTitle">🏦 Paiement par Interac requis avec l'envoi des documents</h3><p data-i="paymentRule">Le paiement doit être fait en même temps que la soumission des documents. Le travail commence le jour où le paiement est reçu. Seuls les services payés seront effectués — pas plus, pas moins.</p><p><span data-i="interacLabel">Virement Interac (dépôt automatique) :</span> <b>ligne15000@outlook.com</b><br><span data-i="interacNote">Dans le message du virement, inscrivez votre nom complet et le service choisi.</span></p></div>
+<div class="payment-rule compact"><h3 data-i="paymentTitle">💳 Paiement requis avec l'envoi des documents</h3><p data-i="paymentRule">Le paiement doit être fait en même temps que la soumission des documents. Le travail commence le jour où le paiement est reçu. Seuls les services payés seront effectués — pas plus, pas moins.</p><p><span data-i="interacLabel">Virement Interac (dépôt automatique) :</span> <b>ligne15000@outlook.com</b><br><span data-i="interacNote">Dans le message du virement, inscrivez votre nom complet et le service choisi.</span></p></div>
 <button type="button" class="btn secondary" id="calc" data-i="calc">Voir mon estimation</button>
 <div id="result"></div>
 <p class="warn" data-i="disclaimer">Estimation seulement — ce site n'est pas certifié par l'ARC. La transmission NETFILE/EFILE exige une certification ARC et un logiciel homologué; votre préparateur transmettra votre déclaration avec son logiciel certifié, après votre autorisation.</p>
@@ -135,4 +135,4 @@
 <div class="bank-grid" id="bankGrid"></div>
 <p class="interac-foot" data-i="interacFoot">Vous n'avez pas à compléter le formulaire pour envoyer ce montant. Gardez votre confirmation de virement.</p>
 </div></div>
-<script src="/app.js"></script><script src="/chat.js"></script></body></html>
+<script src="/app.js"></script><script src="/chat.js"></script><script src="/stripe.js"></script></body></html>
